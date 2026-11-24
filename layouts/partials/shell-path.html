@@ -1,0 +1,3 @@
+{{- /* 页头里的「当前目录」：首页 ~，其余 ~/posts/xxx（换页后由 site.js 同步） */ -}}
+{{- $p := strings.TrimSuffix "/" .RelPermalink -}}
+{{- if or .IsHome (eq $p "") -}}~{{- else -}}~{{ $p }}{{- end -}}

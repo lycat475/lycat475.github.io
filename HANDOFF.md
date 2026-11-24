@@ -4,6 +4,11 @@
 > 上一棒：DeepSeek Harness 会话，从「上线」一路做到「动效 + 品牌 + 后台」。
 > 站点已上线、可访问、无已知阻断性 bug。下面的内容足以让你在不看历史对话的情况下继续干活。
 
+> **2026-11-24 更新：视觉已整体重做（「暗房 Darkroom」）。** 下文 §5 设计基线、§6 动效表、§7 审美约束、§13 术语里关于纸色 / 报头 / 玻璃条的内容已过时，以代码为准：
+> - 样式：`assets/css/main.css`（顶部有分节目录）；默认深色，`data-theme` 存 localStorage；代码块两种模式都用 `chroma.css`（github-dark）。
+> - 首页：终端 `whoami` + 底片框 + `ls` 列表 + 胶片条；相册：按宽高比两端对齐的接触印相（`partials/figure.html` 的 `--r`）。
+> - Markdown 渲染钩子在 `layouts/_markup/`；页头路径由 `partials/shell-path.html` 生成、换页后 `site.js` 的 `markNav()` 同步。
+
 ---
 
 ## 0. TL;DR
@@ -94,7 +99,7 @@ blog/
 ├── scripts/
 │   └── build-fonts.py        # 生成 WOFF2 子集的脚本（见 §5.2）
 ├── assets/
-│   ├── css/main.css          # 791 行，全站唯一样式表（分节注释见 §5.1）
+│   ├── css/main.css          # 全站唯一样式表（顶部有分节目录，见 §5.1）
 │   ├── css/chroma*.css       # 代码高亮，main 里覆盖
 │   └── img/masthead.webp     # 报头原图
 ├── content/
@@ -209,26 +214,21 @@ vendor/swup/swup.umd.js → preload → scroll → progress → js/site.js
 | `--ink` | `#1d1a17` | `#e9e3d9` |
 | `--accent` | `#a13c2c` | `#d97460` |
 
-- 版式：`--page: 40rem`（文字页）/ `--wide: 62rem`（首页、相册）/ `--measure: 34rem`（正文行长）/ `--gutter: 1.35rem`（左右留白）。
-- 正文：`font-size: 17.5px`，`line-height: 1.9`，字体栈 `"JBMono", "NotoSansSC", "PingFang SC", "Microsoft YaHei"`（拉丁先用等宽，中文回落 Noto）。
-- 断点：720px / 900px 为主；320px 有专门的导航换行处理。
-- 圆角几乎不用；分隔用 1px 发丝线（`--rule`）。
-- 动效时长统一 240–280ms，缓动 `cubic-bezier(.22,1,.36,1)`。
+- 版式：`--page: 42rem`（文字页）/ `--wide: 64rem`（首页、相册）/ `--gutter: 1.35rem`（左右留白）。
+- 正文：`font-size: 17px`（≤620px 为 16px），`line-height: 1.85`，字体栈 `"JBMono", "NotoSansSC", "PingFang SC", "Microsoft YaHei"`（拉丁先用等宽，中文回落 Noto）。
+- 断点：620px / 860px / 980px / 1200px（≥1200 文章目录挂到右侧）；380px 有专门的导航换行处理。
+- 圆角只在代码块、目录框、正文图片上用 3–4px；分隔用 1px 发丝线（`--rule`）。
+- 动效时长统一 240–280ms，缓动 `--ease: cubic-bezier(.22,1,.36,1)`。
 
-CSS 分节注释（改样式前先 README 这 27 节，别重复造轮子）：
+`main.css` 顶部有分节目录（0 字体 … 19 动效），改样式前先看它，别重复造轮子。
 
-```
-1  自托管字体        74  头部吸附+毛玻璃      144 报头
-247 区块标题          269 条目索引            290 相册网格
-324 文章              395 签名位              408 归档
-444 404/按钮/准备中   467 页脚                482 响应式
-505 喵句             529 暗色主题            557 相册瀑布流
-594 首页摘要          602 首页相册缩略图行     612 报头下半虚化
-625 页面切换过渡       649 swup 过渡           664 swup 进度条
-676 主题圆形扩散       701 动效 A 报头入场      723 动效 C 显影
-741 阅读进度           758 动效 F 图片渐显      769 动效 G 微交互
-779 动效 I 标题帘子
-```
+2026-11 重构要点：
+- 页头改成满幅 `<header>` + 内层 `.site-head-in`，背景直接画在页头上（不再由 JS 造 `.head-glass`）。没 JS / 减弱动效时页头也有底色；吸附后 `.is-stuck` 换毛玻璃，**页头高度不变**（变高变矮会让正文跳动）。
+- 主题：没手动选过时跟随系统深浅色（head.html 首屏脚本 + site.js 监听系统切换）。
+- Markdown 渲染钩子在 `layouts/_markup/`：标题带悬挂 `#` 锚点、正文图片写宽高并可点开灯箱看原图、代码块带语言标签（复制按钮由 site.js 放进 `.code-head`）。
+- 文章页：h2–h4 ≥3 个时出目录（窄屏折叠在正文前，宽屏挂右侧并高亮当前节）；头部显示日期 / 字数 / 阅读时长。
+- 首页：文章列表整行可点；相册条 6 张方图（手机 3×2）。归档按年份分栏。页脚加了站名、简介、GitHub。
+- `hugo.toml` 开了 `hasCJKLanguage`。
 
 ### 5.2 字体（自托管子集）
 
@@ -429,7 +429,7 @@ CSS 分节注释（改样式前先 README 这 27 节，别重复造轮子）：
 | **宽版** | `body.wide`，首页与相册用，62rem |
 | **显影** | `.reveal` 滚动进入视口时淡入上浮 |
 | **帘子** | 页面标题 `clip-path` 自上而下揭开 |
-| **玻璃条** | 吸附时页头下方那层满幅毛玻璃 `.head-glass` |
+| **玻璃条** | 吸附后页头 `.site-head.is-stuck` 的满幅毛玻璃底（2026-11 起由 CSS 直接画，不再有 `.head-glass`） |
 | **`?v=`** | `asset-v.html` 生成的内容哈希，专治 favicon/标记图缓存 |
 
 ---

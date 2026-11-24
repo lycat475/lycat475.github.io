@@ -1,5 +1,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0c0e">
 <title>{{ if .IsHome }}{{ site.Title }}{{ else }}{{ .Title }} · {{ site.Title }}{{ end }}</title>
 <meta name="description" content="{{ with .Description }}{{ . }}{{ else }}{{ site.Params.intro }}{{ end }}">
 {{/* Open Graph / Twitter 卡片：分享到微信、TG、X 时用的预览 */}}
@@ -31,8 +32,11 @@
   // 同时标记「允许动效」（减弱动效的用户不加，CSS 入场动画整组关闭）
   (function () {
     try {
-      var t = localStorage.getItem('theme');
-      if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
+      // 默认暗房（深色）；手动切过的以手动为准
+      var t = null;
+      try { t = localStorage.getItem('theme'); } catch (e) {}
+      if (t !== 'dark' && t !== 'light') t = 'dark';
+      document.documentElement.setAttribute('data-theme', t);
       if (!window.matchMedia || !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         document.documentElement.classList.add('js-motion');
       }
@@ -51,6 +55,6 @@
 {{ if eq .Section "gallery" }}
 <link rel="stylesheet" href="{{ "vendor/photoswipe.css" | relURL }}">
 {{ end }}
-{{/* chroma 在前、main 在后：main 的覆盖优先 */}}
-{{ $css := slice (resources.Get "css/chroma.css") (resources.Get "css/chroma-dark.css") (resources.Get "css/main.css") | resources.Concat "css/bundle.css" | minify | fingerprint }}
+{{/* chroma（代码高亮，深色一套通用）在前、main 在后：main 的覆盖优先 */}}
+{{ $css := slice (resources.Get "css/chroma.css") (resources.Get "css/main.css") | resources.Concat "css/bundle.css" | minify | fingerprint }}
 <link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">

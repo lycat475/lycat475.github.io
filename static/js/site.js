@@ -1,19 +1,15 @@
 /* 站点交互：swup 接管导航 + 换页后重新挂载各类增强
    放成外部脚本而不是内联，是因为 swup 替换 #swup 的 innerHTML 时，
-   内联 <script> 不会执行 —— 逻辑必须集中在这里、按 page:view 重跑。 */
+   内联 <script> 不会执行 —— 逻辑必须集中在这里、按 page:view 重跑（见 enhance）。 */
 (function () {
   'use strict';
 
   var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  /* ---------- 动效开关 ----------
-     哪一条不顺眼，把对应值改成 false 即可（不用删代码）。
-     注意：报头入场 / 滚动显影的 CSS 半边由 <html class="js-motion">
-     统一关闭（head.html 里那行首屏脚本），这里只管 JS 这一半。 */
+  /* ---------- 动效开关：哪条不顺眼改成 false ----------
+     入场 / 显影的 CSS 半边由 <html class="js-motion"> 统一关闭（head.html 首屏脚本） */
   var MOTION = {
-    masthead: true,     // 报头入场 + 滚动视差
-    stickyHead: true,   // 页头吸附 + 毛玻璃
-    reveal: true,       // 相册 / 列表滚动显影
+    reveal: true,       // 列表 / 相册滚动显影
     progress: true,     // 文章页阅读进度线
     imageFade: true,    // 图片载入渐显
     zoomLightbox: true  // 灯箱从缩略图放大开合
@@ -28,8 +24,7 @@
 
   document.addEventListener('click', function (e) {
     var btn = e.target.closest ? e.target.closest('.theme-toggle') : null;
-    // 圆形揭示的过渡快照层会吃掉点击（第二次点时 e.target 变成 <html>，CSS 的
-    // pointer-events 也管不到它）：坐标落在按钮上就照常切换，连点不会丢一次。
+    // 圆形揭示的快照层会吃掉点击（连点时 e.target 变成 <html>）：坐标落在按钮上就照常切换
     if (!btn && e.target === document.documentElement && document.documentElement.classList.contains('theme-vt')) {
       var t = document.querySelector('.theme-toggle');
       if (t) {
@@ -39,13 +34,9 @@
     }
     if (!btn) return;
     var root = document.documentElement;
-    var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-    var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var next = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
 
-    if (!document.startViewTransition || reduce) {
-      applyTheme(next);
-      return;
-    }
+    if (!document.startViewTransition || reduce) { applyTheme(next); return; }
 
     // 圆心 = 按钮中心；半径 = 到视口最远角的距离
     var r = btn.getBoundingClientRect();
@@ -55,15 +46,12 @@
     root.style.setProperty('--vt-x', x + 'px');
     root.style.setProperty('--vt-y', y + 'px');
     root.style.setProperty('--vt-r', Math.ceil(far) + 'px');
-
     root.classList.add('theme-vt');
     var vt = document.startViewTransition(function () { applyTheme(next); });
-    vt.finished.finally(function () {
-      root.classList.remove('theme-vt');
-    });
+    vt.finished.finally(function () { root.classList.remove('theme-vt'); });
   });
 
-  /* ---------- 滚动效果：一条 rAF 循环，先读完再写 ---------- */
+  /* ---------- 滚动：一条 rAF 循环（页头吸附 / 阅读进度 / 目录高亮） ---------- */
   var scrollQueued = false;
   function onScroll() {
     if (scrollQueued) return;
@@ -73,73 +61,39 @@
   function applyScroll() {
     scrollQueued = false;
     var y = window.pageYOffset || document.documentElement.scrollTop || 0;
+    var head = document.querySelector('.site-head');
+    if (head) head.classList.toggle('is-stuck', y > 6);
 
-    /* ---- 读 ---- */
-    var mast = motion('masthead') ? document.querySelector('.masthead') : null;
-    var mastP = 0;
-    if (mast) {
-      var mr = mast.getBoundingClientRect();
-      // 用「已经滚过的距离 / 报头高度」，不是「报头离开视口的距离」：
-      // 首页很短（1440×900 只能滚 78px，正好等于页头高），按后者算永远是 0，视差等于没开。
-      mastP = Math.min(Math.max(y / ((mr.height || 1) * 0.62), 0), 1);
-    }
-    var post = motion('progress') ? document.querySelector('.post') : null;
-    var postP = 0;
+    var post = readBar ? document.querySelector('.post') : null;
     if (post) {
       var pr = post.getBoundingClientRect();
       var total = pr.height - window.innerHeight;
-      postP = total > 8 ? Math.min(Math.max(-pr.top / total, 0), 1) : 0;
+      paintProgress(total > 8 ? Math.min(Math.max(-pr.top / total, 0), 1) : 0);
     }
-    var head = motion('stickyHead') ? document.querySelector('.site-head') : null;
-
-    /* ---- 写 ---- */
-    if (mast) {
-      var media = mast.querySelector('.masthead-media');
-      var text = mast.querySelector('.masthead-text');
-      if (media) media.style.setProperty('--mast-scale', (1 + mastP * 0.055).toFixed(4));
-      if (text) {
-        text.style.setProperty('--mast-text-y', (-mastP * 34).toFixed(1) + 'px');
-        text.style.setProperty('--mast-text-o', (1 - mastP * 0.9).toFixed(3));
-      }
-    }
-    if (head) {
-      var stuck = y > 6;
-      head.classList.toggle('is-stuck', stuck);
-      if (headGlass) headGlass.classList.toggle('is-on', stuck);
-    }
-    if (post) paintProgress(postP);
+    if (tocLinks.length) spyToc();
   }
 
-  /* ---------- 页头毛玻璃：满幅固定条，高度跟页头一致 ---------- */
-  var headGlass = null;
-  function ensureHeadGlass() {
-    var head = motion('stickyHead') ? document.querySelector('.site-head') : null;
-    if (!head) {
-      if (headGlass && headGlass.parentNode) headGlass.parentNode.removeChild(headGlass);
-      headGlass = null;
-      return;
-    }
-    if (!headGlass || !headGlass.parentNode) {
-      headGlass = document.createElement('div');
-      headGlass.className = 'head-glass';
-      headGlass.setAttribute('aria-hidden', 'true');
-      document.body.appendChild(headGlass);
-    }
-    headGlass.style.height = Math.round(head.getBoundingClientRect().height) + 'px';
-    // 页头高度也写给 CSS：锚点跳转 / 跳到正文时的 scroll-padding-top 用它，别让吸附页头盖住目标
-    document.documentElement.style.setProperty('--head-h', Math.round(head.getBoundingClientRect().height) + 'px');
+  /* ---------- 文章目录：高亮当前读到的那一节 ---------- */
+  var tocLinks = [];
+  var tocHeads = [];
+  function initToc() {
+    tocLinks = Array.prototype.slice.call(document.querySelectorAll('.toc-side .toc-list a'));
+    tocHeads = tocLinks.map(function (a) {
+      return document.getElementById(decodeURIComponent(a.hash.slice(1)));
+    });
   }
-
-  /* 页头自己变高变矮（窄屏换行、浏览器字号放大、字体加载完）时也跟着重量一次，
-     只靠 window resize 会漏掉这些情况，玻璃条就会比页头短一截 */
-  var headRO = null;
-  function watchHead() {
-    if (!window.ResizeObserver) return;
+  function spyToc() {
     var head = document.querySelector('.site-head');
-    if (headRO) headRO.disconnect();
-    if (!head) { headRO = null; return; }
-    headRO = new ResizeObserver(function () { ensureHeadGlass(); });
-    headRO.observe(head);
+    // 判定线比锚点落点（页头高 + 1.25rem）再低一点：点目录跳过去后这一节就是当前项
+    var line = (head ? head.getBoundingClientRect().height : 64) + 48;
+    var cur = -1;
+    for (var i = 0; i < tocHeads.length; i++) {
+      if (tocHeads[i] && tocHeads[i].getBoundingClientRect().top <= line) cur = i;
+    }
+    for (var j = 0; j < tocLinks.length; j++) {
+      if (j === cur) tocLinks[j].setAttribute('aria-current', 'true');
+      else tocLinks[j].removeAttribute('aria-current');
+    }
   }
 
   /* ---------- 文章页阅读进度线 ---------- */
@@ -167,9 +121,8 @@
   function initReveal() {
     if (io) { io.disconnect(); io = null; }
     if (!motion('reveal') || !('IntersectionObserver' in window)) return;
-    var nodes = document.querySelectorAll('.gallery .plate, .index-row, .archive-row');
+    var nodes = document.querySelectorAll('.sheet .frame, .ls-row, .film');
     if (!nodes.length) return;
-
     io = new IntersectionObserver(function (list) {
       for (var i = 0; i < list.length; i++) {
         if (!list[i].isIntersecting) continue;
@@ -181,12 +134,8 @@
     Array.prototype.forEach.call(nodes, function (el) {
       if (el.classList.contains('is-in')) return;
       el.classList.add('reveal');
-      // 相册是 CSS 分栏排的，DOM 顺序 ≠ 视觉顺序 → 不排延迟；
-      // 单列列表按行号错峰，最多 8 档
-      if (!el.closest('.gallery')) {
-        var i = Array.prototype.indexOf.call(el.parentNode.children, el);
-        el.style.setProperty('--i', String(Math.min(i, 8)));
-      }
+      var i = Array.prototype.indexOf.call(el.parentNode.children, el);
+      el.style.setProperty('--i', String(Math.min(i % 8, 8)));
       io.observe(el);
     });
   }
@@ -194,10 +143,10 @@
   /* ---------- 图片载入渐显（已缓存的图不参与，避免闪一下） ---------- */
   function initImageFade() {
     if (!motion('imageFade')) return;
-    document.querySelectorAll('.plate img, .post img').forEach(function (img) {
+    document.querySelectorAll('.plate img, .post img, .film img').forEach(function (img) {
       if (img.dataset.fadeReady) return;
       img.dataset.fadeReady = '1';
-      if (img.complete && img.naturalWidth) return;   // 已经画出来了，别动
+      if (img.complete && img.naturalWidth) return;
       img.classList.add('is-loading');
       var done = function () { img.classList.remove('is-loading'); };
       img.addEventListener('load', done, { once: true });
@@ -205,22 +154,24 @@
     });
   }
 
-  /* ---------- 代码块复制按钮（幂等） ---------- */
+  /* ---------- 代码块复制按钮（幂等；放进 render-codeblock 生成的 .code-head） ---------- */
   function addCopyButtons() {
-    document.querySelectorAll('.prose .highlight').forEach(function (box) {
+    document.querySelectorAll('.prose .code-block, .prose .highlight').forEach(function (box) {
       if (box.querySelector('.copy-btn')) return;
+      if (box.classList.contains('highlight') && box.closest('.code-block')) return;
       var pre = box.querySelector('pre');
       if (!pre) return;
+      var slot = box.querySelector('.code-head') || box;
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'copy-btn';
-      btn.textContent = '复制';
+      btn.textContent = 'copy';
       btn.addEventListener('click', function () {
         var text = pre.innerText;
         var done = function () {
-          btn.textContent = '已复制';
+          btn.textContent = 'copied';
           btn.disabled = true;
-          setTimeout(function () { btn.textContent = '复制'; btn.disabled = false; }, 1500);
+          setTimeout(function () { btn.textContent = 'copy'; btn.disabled = false; }, 1500);
         };
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(text).then(done, function () { fallback(text, done); });
@@ -228,10 +179,9 @@
           fallback(text, done);
         }
       });
-      box.appendChild(btn);
+      slot.appendChild(btn);
     });
   }
-
   function fallback(text, done) {
     var ta = document.createElement('textarea');
     ta.value = text;
@@ -243,12 +193,15 @@
     document.body.removeChild(ta);
   }
 
-  /* ---------- 相册灯箱（按需初始化，换页销毁旧实例） ---------- */
-  var lightbox = null;
+  /* ---------- 灯箱：相册（.plates）和正文截图（.prose a.prose-img）共用 ---------- */
+  var lightboxes = [];
   function initLightbox() {
-    if (lightbox) { lightbox.destroy(); lightbox = null; }
-    var gallery = document.querySelector('.plates');
-    if (!gallery) return;
+    lightboxes.forEach(function (lb) { lb.destroy(); });
+    lightboxes = [];
+    var sets = [];
+    if (document.querySelector('.plates a.plate-link')) sets.push({ gallery: '.plates', children: 'a.plate-link' });
+    if (document.querySelector('.prose a.prose-img')) sets.push({ gallery: '.prose', children: 'a.prose-img' });
+    if (!sets.length) return;
     if (!document.querySelector('link[href*="photoswipe.css"]')) {
       var l = document.createElement('link');
       l.rel = 'stylesheet';
@@ -257,16 +210,18 @@
     }
     import('/vendor/photoswipe-lightbox.esm.js').then(function (mod) {
       var PhotoSwipeLightbox = mod.default;
-      lightbox = new PhotoSwipeLightbox({
-        gallery: '.plates',
-        children: 'a.plate-link',
-        pswpModule: function () { return import('/vendor/photoswipe.esm.js'); },
-        bgOpacity: 0.97,
-        // 从缩略图位置放大展开 / 收回（减弱动效时退回淡入）
-        showHideAnimationType: motion('zoomLightbox') ? 'zoom' : 'fade',
-        loop: true
+      sets.forEach(function (s) {
+        var lb = new PhotoSwipeLightbox({
+          gallery: s.gallery,
+          children: s.children,
+          pswpModule: function () { return import('/vendor/photoswipe.esm.js'); },
+          bgOpacity: 0.97,
+          showHideAnimationType: motion('zoomLightbox') ? 'zoom' : 'fade',
+          loop: s.gallery === '.plates'
+        });
+        lb.init();
+        lightboxes.push(lb);
       });
-      lightbox.init();
     }).catch(function (err) { console.error('lightbox init failed', err); });
   }
 
@@ -285,7 +240,7 @@
     } catch (e) { /* 失败不影响导航 */ }
   }
 
-  /* 当前栏目下划线：header 在 #swup 之外、不随换页重建，得自己标 */
+  /* ---------- 页头在 #swup 之外、不随换页重建：当前栏目和「当前目录」自己同步 ---------- */
   function markNav() {
     var here = location.pathname;
     if (here.slice(-1) !== '/') here += '/';
@@ -293,15 +248,27 @@
     for (var i = 0; i < links.length; i++) {
       var p = links[i].pathname || '';
       if (p.slice(-1) !== '/') p += '/';
-      if (p === here) links[i].setAttribute('aria-current', 'page');
+      if (p !== '/' && here.indexOf(p) === 0) links[i].setAttribute('aria-current', 'page');
       else links[i].removeAttribute('aria-current');
+    }
+    var pathEl = document.querySelector('.site-path');
+    if (pathEl) {
+      var shown = location.pathname.replace(/\/+$/, '');
+      try { shown = decodeURIComponent(shown); } catch (e) {}
+      pathEl.textContent = '~' + shown;
     }
   }
 
-  /* 宽窄版式跟着换页走：模板里首页/相册是宽栏（body.wide），文章/关于是窄栏。
-     swup 只替换 #swup 里面的内容，不会更新 <body> 的属性，所以从首页点进文章
-     还是宽栏，一刷新才变窄（反过来，文章点相册会被挤窄）。标记放在 main[data-wide]
-     —— 它是被替换的内容的一部分，换完读一眼就知道该宽还是该窄。 */
+  /* 404：把终端里的路径换成真实访问的地址 */
+  function fill404() {
+    var nodes = document.querySelectorAll('.req-path');
+    if (!nodes.length) return;
+    var p = location.pathname;
+    try { p = decodeURIComponent(p); } catch (e) {}
+    for (var i = 0; i < nodes.length; i++) nodes[i].textContent = p;
+  }
+
+  /* 宽窄版式跟着换页走：标记在 main[data-wide]（被替换的内容里），换完读一眼 */
   function syncBodyClass() {
     var main = document.getElementById('main');
     document.body.classList.toggle('wide', !!(main && main.hasAttribute('data-wide')));
@@ -312,44 +279,31 @@
     syncBodyClass();
     addCopyButtons();
     initLightbox();
-    ensureHeadGlass();
-    watchHead();
     ensureProgressBar();
+    initToc();
     initReveal();
     initImageFade();
     markNav();
-    onScroll();          // 立即按当前滚动位置摆好视差/吸附/进度
+    fill404();
+    onScroll();
   }
 
   /* ---------- 启动 ---------- */
   window.addEventListener('scroll', onScroll, { passive: true });
-  window.addEventListener('resize', function () { ensureHeadGlass(); onScroll(); });
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(ensureHeadGlass);
+  window.addEventListener('resize', onScroll);
 
   if (window.Swup) {
     var plugins = [];
     if (window.SwupPreloadPlugin) {
-      plugins.push(new window.SwupPreloadPlugin({
-        preloadHoveredLinks: true,
-        preloadVisibleLinks: { enabled: false }   // 不在首屏就预取全部链接
-      }));
+      plugins.push(new window.SwupPreloadPlugin({ preloadHoveredLinks: true, preloadVisibleLinks: { enabled: false } }));
     }
-    if (window.SwupScrollPlugin) {
-      plugins.push(new window.SwupScrollPlugin({ offset: 0 }));
-    }
-    if (window.SwupProgressPlugin) {
-      plugins.push(new window.SwupProgressPlugin({ delay: 150 }));
-    }
-    var swup = new window.Swup({
-      containers: ['#swup'],
-      animateHistoryBrowsing: true,
-      plugins: plugins
-    });
+    if (window.SwupScrollPlugin) plugins.push(new window.SwupScrollPlugin({ offset: 0 }));
+    if (window.SwupProgressPlugin) plugins.push(new window.SwupProgressPlugin({ delay: 150 }));
+    var swup = new window.Swup({ containers: ['#swup'], animateHistoryBrowsing: true, plugins: plugins });
     swup.hooks.on('page:view', function (visit) {
       syncHead(visit);
       enhance();
-      // 滚动恢复可能发生在 page:view 之后，下一帧再对齐一次
-      requestAnimationFrame(onScroll);
+      requestAnimationFrame(onScroll);   // 滚动恢复可能在 page:view 之后
     });
     window.__swup = swup;
   }

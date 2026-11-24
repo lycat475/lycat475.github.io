@@ -1,0 +1,11 @@
+{{- /* 把 .Fragments.Headings 的树摊平成 [{id,title,level}]，目录只收 h2–h4 */ -}}
+{{- $out := slice -}}
+{{- range . -}}
+  {{- if and .ID (ge .Level 2) (le .Level 4) -}}
+    {{- $out = $out | append (dict "id" .ID "title" (.Title | plainify | htmlUnescape) "level" .Level) -}}
+  {{- end -}}
+  {{- with .Headings -}}
+    {{- range partial "toc-flat.html" . -}}{{- $out = $out | append . -}}{{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- return $out -}}

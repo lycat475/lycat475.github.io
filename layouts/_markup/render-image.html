@@ -1,0 +1,18 @@
+{{- /* 正文图片：页面资源能拿到尺寸 → 写 width/height 防跳动，并包一层灯箱链接（点开看原图）。
+       大图另出一份 1400w 的展示版，灯箱里仍是原图（截图要看得清）。
+       外链或找不到的图按原样输出。 */ -}}
+{{- $u := urls.Parse .Destination -}}
+{{- $res := "" -}}
+{{- if not $u.IsAbs -}}{{- $res = .Page.Resources.Get $u.Path -}}{{- end -}}
+{{- $alt := .PlainText -}}
+{{- with $res -}}
+  {{- if and (eq .ResourceType "image") (ne .MediaType.SubType "svg") -}}
+    {{- $show := . -}}
+    {{- if and (gt .Width 1400) (ne .MediaType.SubType "gif") -}}{{- $show = .Resize "1400x" -}}{{- end -}}
+    <a class="prose-img" href="{{ .RelPermalink }}" data-no-swup data-pswp-width="{{ .Width }}" data-pswp-height="{{ .Height }}"><img src="{{ $show.RelPermalink }}" alt="{{ $alt }}" width="{{ $show.Width }}" height="{{ $show.Height }}" loading="lazy" decoding="async"></a>
+  {{- else -}}
+    <img src="{{ .RelPermalink }}" alt="{{ $alt }}" loading="lazy" decoding="async">
+  {{- end -}}
+{{- else -}}
+  <img src="{{ .Destination | safeURL }}" alt="{{ $alt }}"{{ with .Title }} title="{{ . }}"{{ end }} loading="lazy" decoding="async">
+{{- end -}}

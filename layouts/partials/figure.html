@@ -1,26 +1,27 @@
+{{- /* 相册一帧：保持原始比例（--r = 宽/高），同一行等高、两端对齐；
+       灯箱另出 2000w。编号像胶片边缘的帧号。 */ -}}
 {{ $r := .res }}
 {{ $n := .n }}
-{{ $sizes := default "(max-width: 720px) 46vw, 360px" .sizes }}
-{{ $w := default 1200 .width }}
-{{ $small := $r.Resize (printf "%dx webp q80" (div $w 2)) }}
-{{ $large := $r.Resize (printf "%dx webp q80" $w) }}
+{{ $sizes := default "(max-width: 620px) 50vw, (max-width: 1100px) 34vw, 420px" .sizes }}
+{{ $small := $r.Resize "480x webp q78" }}
+{{ $large := $r.Resize "960x webp q78" }}
 {{ $lightbox := default false .lightbox }}
 {{ $xl := $large }}
 {{ if $lightbox }}{{ $xl = $r.Resize "2000x webp q82" }}{{ end }}
-<figure class="plate">
+{{ $ratio := div (float $r.Width) (float $r.Height) }}
+{{ $no := printf "%02d" (add $n 1) }}
+<figure class="frame plate" style="{{ printf "--r: %.4f" $ratio | safeCSS }}">
   {{ if $lightbox }}<a class="plate-link" data-no-swup href="{{ $xl.RelPermalink }}"
      data-pswp-width="{{ $xl.Width }}" data-pswp-height="{{ $xl.Height }}"
      data-pswp-srcset="{{ $large.RelPermalink }} {{ $large.Width }}w, {{ $xl.RelPermalink }} {{ $xl.Width }}w"
-     data-caption="{{ printf "%02d" (add $n 1) }}">{{ end }}
+     data-caption="{{ $no }}" aria-label="查看第 {{ $no }} 张">{{ end }}
   <img
     src="{{ $large.RelPermalink }}"
-    srcset="{{ $small.RelPermalink }} {{ div $w 2 }}w, {{ $large.RelPermalink }} {{ $w }}w"
+    srcset="{{ $small.RelPermalink }} 480w, {{ $large.RelPermalink }} 960w"
     sizes="{{ $sizes }}"
     alt=""
     width="{{ $large.Width }}" height="{{ $large.Height }}"
     loading="lazy" decoding="async">
   {{ if $lightbox }}</a>{{ end }}
-  <figcaption>
-    <span class="plate-no">{{ printf "%02d" (add $n 1) }}</span>
-  </figcaption>
+  <figcaption class="frame-edge" aria-hidden="true"><span>▸ {{ $no }}</span><span>{{ $no }}A</span></figcaption>
 </figure>

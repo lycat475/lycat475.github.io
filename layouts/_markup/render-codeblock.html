@@ -1,0 +1,7 @@
+{{- /* 代码块：顶部一条小标签写语言，复制按钮由 site.js 放进 .code-head */ -}}
+{{- $lang := lower (.Type | default "text") -}}
+{{- if in (slice "plain" "plaintext" "txt" "") $lang -}}{{- $lang = "text" -}}{{- end -}}
+<div class="code-block">
+  <div class="code-head"><span class="code-lang">{{ $lang }}</span></div>
+  {{ transform.Highlight (strings.TrimSuffix "\n" .Inner) .Type .Options }}
+</div>

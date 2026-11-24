@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ site.Language.Locale }}">
+<html lang="{{ site.Language.Locale }}" data-theme="dark">
 <head>
   {{ partial "head.html" . }}
   {{ if site.Params.holding }}<meta name="robots" content="noindex, nofollow">{{ end }}
@@ -17,31 +17,44 @@
 {{ $wide := or .IsHome (eq .Section "gallery") .Params.wide }}
 <body{{ if $wide }} class="wide"{{ end }}>
   <a class="skip" href="#main">跳到正文</a>
-  <header class="site-head">
-    <a class="site-name" href="{{ "/" | relURL }}">{{ site.Params.name }}</a>
-    <nav class="site-nav">
-      {{ range site.Menus.main }}
-        {{ $u := .URL | relURL }}
-        <a href="{{ $u }}"{{ if eq $u $.RelPermalink }} aria-current="page"{{ end }}>{{ .Name }}</a>
-      {{ end }}
-      <button class="theme-toggle" type="button" aria-label="切换亮色/暗色" title="切换亮色/暗色"></button>
-    </nav>
+  <header class="site-head" id="top">
+    <div class="site-head-in">
+      <a class="brand" href="{{ "/" | relURL }}" aria-label="{{ site.Title }} 首页">
+        <span class="brand-cursor" aria-hidden="true"></span>
+        <span class="brand-name">{{ site.Params.author }}</span><span class="brand-path" aria-hidden="true">:<span class="site-path">{{ partial "shell-path.html" . }}</span>$</span>
+      </a>
+      <nav class="site-nav" aria-label="主导航">
+        {{ range $i, $m := site.Menus.main }}
+          {{ $u := .URL | relURL }}
+          <a href="{{ $u }}"{{ if hasPrefix $.RelPermalink $u }} aria-current="page"{{ end }}><span class="nav-no" aria-hidden="true">{{ printf "%02d" (add $i 1) }}</span>{{ .Name }}</a>
+        {{ end }}
+        <button class="theme-toggle" type="button" aria-label="切换亮色/暗色" title="切换亮色/暗色"><span aria-hidden="true"></span></button>
+      </nav>
+    </div>
   </header>
 
   <div id="swup" class="transition-main">
-    {{ block "masthead" . }}{{ end }}
-
-    <main id="main" class="wrap"{{ if $wide }} data-wide="1"{{ end }}>
+    <main id="main"{{ if $wide }} data-wide="1"{{ end }}>
       {{ block "main" . }}{{ end }}
     </main>
   </div>
 
   <footer class="site-foot">
-    <span>© {{ now.Year }} {{ site.Params.author }}</span>
-    <span class="foot-links">
-      <a href="{{ "index.xml" | relURL }}" data-no-swup>RSS</a>
-      <a href="{{ "sitemap.xml" | relURL }}" data-no-swup>Sitemap</a>
-    </span>
+    <div class="site-foot-in">
+      <p class="foot-eof" aria-hidden="true">-- EOF --</p>
+      <div class="foot-row">
+        <div class="foot-id">
+          <a class="foot-brand" href="{{ "/" | relURL }}">{{ site.Params.h1 }}</a>
+          <span class="foot-intro">{{ site.Params.intro }}</span>
+        </div>
+        <nav class="foot-links" aria-label="站点链接">
+          {{ with site.GetPage "/about" }}{{ with .Params.github }}<a href="{{ . }}" rel="me noopener" target="_blank">GitHub ↗</a>{{ end }}{{ end }}
+          <a href="{{ "index.xml" | relURL }}" data-no-swup>RSS</a>
+          <a href="{{ "sitemap.xml" | relURL }}" data-no-swup>Sitemap</a>
+        </nav>
+      </div>
+      <p class="foot-copy">© {{ now.Year }} {{ site.Params.author }} · built with Hugo</p>
+    </div>
   </footer>
 
   <script src="{{ "vendor/swup/swup.umd.js" | relURL }}" defer></script>

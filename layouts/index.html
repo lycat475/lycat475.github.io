@@ -1,89 +1,85 @@
-{{ define "masthead" }}
-{{ $gallery := site.GetPage "/gallery" }}
-{{ $imgs := slice }}
-{{ with $gallery }}{{ $imgs = .Resources.ByType "image" }}{{ end }}
-{{ $posts := where site.RegularPages "Section" "posts" }}
-
-{{ with resources.Get "img/masthead.webp" }}
-  {{ $large := .Resize "2000x webp q80" }}
-  {{ $small := .Resize "1000x webp q76" }}
-  <section class="masthead">
-    <div class="masthead-media">
-      <img
-        src="{{ $large.RelPermalink }}"
-        srcset="{{ $small.RelPermalink }} 1000w, {{ $large.RelPermalink }} 2000w"
-        sizes="100vw"
-        alt=""
-        width="{{ $large.Width }}" height="{{ $large.Height }}"
-        fetchpriority="high" decoding="async">
-      <img
-        class="masthead-blur"
-        src="{{ $large.RelPermalink }}"
-        srcset="{{ $small.RelPermalink }} 1000w, {{ $large.RelPermalink }} 2000w"
-        sizes="100vw"
-        alt="" aria-hidden="true"
-        width="{{ $large.Width }}" height="{{ $large.Height }}"
-        decoding="async">
-    </div>
-    <div class="masthead-text">
-      <div class="wrap">
-        <span class="kicker">RECORDS</span>
-        <h1>{{ site.Params.h1 }}</h1>
-        <p class="lede">{{ site.Params.intro }}</p>
-        <p class="stats">
-          <span>{{ printf "%02d" (len $posts) }} 篇文章</span>
-          <span class="sep">/</span>
-          <span>{{ printf "%02d" (len $imgs) }} 张照片</span>
-        </p>
-      </div>
-    </div>
-  </section>
-{{ else }}
-  <section class="identity wrap">
-    <span class="kicker">RECORDS</span>
-    <h1>{{ site.Params.h1 }}</h1>
-    <p class="lede">{{ site.Params.intro }}</p>
-  </section>
-{{ end }}
-{{ end }}
-
 {{ define "main" }}
 {{ $posts := where site.RegularPages "Section" "posts" }}
 {{ $gallery := site.GetPage "/gallery" }}
+{{ $imgs := slice }}
+{{ with $gallery }}{{ $imgs = .Resources.ByType "image" }}{{ end }}
+{{ $first := "" }}{{ with $posts }}{{ $first = index . 0 }}{{ end }}
 
-<section class="block">
-  <div class="label-row">
-    <h2 class="label">文章</h2>
-    {{ if gt (len $posts) 5 }}<a class="label-link" href="{{ "/posts/" | relURL }}">全部</a>{{ end }}
+<section class="hero wrap">
+  <div class="hero-text">
+    <p class="prompt"><span class="prompt-user">{{ site.Params.author }}@blog</span>:<span class="prompt-dir">~</span>$ <span class="prompt-cmd">whoami</span></p>
+    <h1 class="hero-name">{{ site.Params.h1 }}<span class="cursor" aria-hidden="true"></span></h1>
+    <p class="hero-intro">{{ site.Params.intro }}</p>
+
+    <dl class="hero-facts">
+      <div><dt>posts</dt><dd>{{ printf "%02d" (len $posts) }}</dd></div>
+      <div><dt>photos</dt><dd>{{ printf "%02d" (len $imgs) }}</dd></div>
+      {{ with $first }}<div><dt>updated</dt><dd>{{ .Date.Format "2006.01.02" }}</dd></div>{{ end }}
+    </dl>
+
+    <p class="hero-actions">
+      <a class="btn btn-solid" href="{{ "/posts/" | relURL }}">读文章 <span aria-hidden="true">→</span></a>
+      <a class="btn" href="{{ "/gallery/" | relURL }}">看照片</a>
+    </p>
   </div>
-  <ol class="index">
-    {{ range $i, $p := first 5 $posts }}
-      <li class="index-row">
-        <span class="index-no">{{ printf "%02d" (add $i 1) }}</span>
-        <time datetime="{{ $p.Date.Format "2006-01-02" }}">{{ $p.Date.Format "2006.01.02" }}</time>
-        <div class="index-main">
-          <a href="{{ $p.RelPermalink }}">{{ $p.Title }}</a>
-          {{ with $p.Description }}<p class="index-sum">{{ . | plainify | truncate 120 }}</p>{{ end }}
-        </div>
+
+  {{ with resources.Get "img/masthead.webp" }}
+  {{ $l := .Fill "1100x1100 Center webp q80" }}
+  {{ $s := .Fill "640x640 Center webp q76" }}
+  <figure class="print" aria-hidden="true">
+    <div class="print-edge print-edge-top"><span>LYCAT475</span><span>SAFETY FILM</span><span>▸ 00</span></div>
+    <div class="print-img">
+      <img src="{{ $l.RelPermalink }}" srcset="{{ $s.RelPermalink }} 640w, {{ $l.RelPermalink }} 1100w"
+           sizes="(max-width: 860px) 90vw, 460px" alt="" width="{{ $l.Width }}" height="{{ $l.Height }}"
+           fetchpriority="high" decoding="async">
+    </div>
+    <div class="print-edge print-edge-bottom"><span>00</span><span>00A</span><span>{{ now.Year }}</span></div>
+  </figure>
+  {{ end }}
+</section>
+
+<section class="block wrap" aria-labelledby="h-posts">
+  <header class="block-head">
+    <h2 id="h-posts" class="block-title"><span class="block-cmd">ls -lt ~/posts</span>文章</h2>
+    <a class="block-link" href="{{ "/posts/" | relURL }}">全部 {{ len $posts }} 篇 →</a>
+  </header>
+  <ol class="ls">
+    {{ range first 6 $posts }}
+      {{ $chars := .Content | plainify | countrunes }}
+      <li class="ls-row">
+        <a class="ls-link" href="{{ .RelPermalink }}">
+          <span class="ls-perm" aria-hidden="true">-rw-r--r--</span>
+          <time class="ls-date" datetime="{{ .Date.Format "2006-01-02" }}">{{ .Date.Format "2006.01.02" }}</time>
+          <span class="ls-size">{{ $chars }}<small>字</small></span>
+          <span class="ls-main">
+            <span class="ls-title">{{ .Title }}</span>
+            {{ with .Description }}<span class="ls-sum">{{ . | plainify | truncate 100 }}</span>{{ end }}
+          </span>
+          <span class="ls-go" aria-hidden="true">→</span>
+        </a>
       </li>
     {{ else }}
-      <li class="index-row"><span class="index-no">—</span><span></span><span class="muted meow">空空如也喵</span></li>
+      <li class="ls-empty muted meow">空空如也喵</li>
     {{ end }}
   </ol>
 </section>
 
-{{ with $gallery }}
-{{ $imgs := .Resources.ByType "image" }}
-<section class="block block-last">
-  <div class="label-row">
-    <h2 class="label">相册</h2>
-    <a class="label-link" href="{{ "/gallery/" | relURL }}">全部 {{ len $imgs }} 张 →</a>
-  </div>
-  <a class="thumb-row" href="{{ "/gallery/" | relURL }}" aria-label="查看相册">
-    {{ range first 5 $imgs }}
-      {{ $t := .Resize "92x92 Center webp q78" }}
-      <img src="{{ $t.RelPermalink }}" alt="" width="46" height="46" loading="lazy" decoding="async">
-    {{ end }}
+{{ if $imgs }}
+<section class="block wrap" aria-labelledby="h-film">
+  <header class="block-head">
+    <h2 id="h-film" class="block-title"><span class="block-cmd">ls ~/gallery</span>相册</h2>
+    <a class="block-link" href="{{ "/gallery/" | relURL }}">全部 {{ len $imgs }} 张 →</a>
+  </header>
+  <a class="film" href="{{ "/gallery/" | relURL }}" aria-label="打开相册">
+    <span class="film-row">
+      {{ range $i, $img := first 6 $imgs }}
+        {{ $t := $img.Fill "480x320 Center webp q74" }}
+        <span class="film-frame">
+          <img src="{{ $t.RelPermalink }}" alt="" width="240" height="160" loading="lazy" decoding="async">
+          <span class="film-no">{{ printf "%02d" (add $i 1) }}</span>
+        </span>
+      {{ end }}
+    </span>
   </a>
 </section>
 {{ end }}

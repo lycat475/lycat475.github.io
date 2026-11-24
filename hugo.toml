@@ -3,6 +3,8 @@ title = 'lycat475 的 blog'
 defaultContentLanguage = 'zh'
 # 后台 CMS 保存的日期不带时区，按本地时区解释，否则会被当成「未来文章」不构建
 timeZone = 'Asia/Shanghai'
+# 中文按字计数（.WordCount / .ReadingTime / 摘要长度）
+hasCJKLanguage = true
 disableKinds = ['taxonomy', 'term']
 
 [languages]

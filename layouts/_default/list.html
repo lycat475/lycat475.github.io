@@ -1,32 +1,42 @@
 {{ define "main" }}
-<header class="page-head">
-  <h1>{{ .Title }}</h1>
-  {{ with .Content }}<div class="lede">{{ . }}</div>{{ end }}
-</header>
+<div class="wrap">
+  <header class="page-head">
+    <p class="prompt"><span class="prompt-user">{{ site.Params.author }}@blog</span>:<span class="prompt-dir">~</span>$ <span class="prompt-cmd">ls -lt {{ strings.TrimSuffix "/" .RelPermalink | strings.TrimPrefix "/" }}/</span></p>
+    <h1 class="page-title">{{ .Title }}</h1>
+    {{ with .Content }}<div class="page-lede">{{ . }}</div>{{ end }}
+    <p class="page-count">total {{ len .RegularPages }}</p>
+  </header>
 
-{{ $paginator := .Paginate .Pages }}
-{{ range $paginator.Pages.GroupByDate "2006" }}
-<section class="year">
-  <h2 class="year-label">{{ .Key }}</h2>
-  <ul class="archive">
-    {{ range .Pages }}
-      <li class="archive-row">
-        <time datetime="{{ .Date.Format "2006-01-02" }}">{{ .Date.Format "01.02" }}</time>
-        <div>
-          <a class="archive-title" href="{{ .RelPermalink }}">{{ .Title }}</a>
-          {{ with .Description }}<p class="archive-sum">{{ . | plainify | truncate 120 }}</p>{{ end }}
-        </div>
-      </li>
-    {{ end }}
-  </ul>
-</section>
-{{ end }}
+  {{ $paginator := .Paginate .Pages }}
+  {{ range $paginator.Pages.GroupByDate "2006" }}
+  <section class="year">
+    <h2 class="year-label"><span>{{ .Key }}</span><span class="year-rule" aria-hidden="true"></span><span class="year-count">{{ len .Pages }} 篇</span></h2>
+    <ol class="ls">
+      {{ range .Pages }}
+        {{ $chars := .Content | plainify | countrunes }}
+        <li class="ls-row">
+          <a class="ls-link" href="{{ .RelPermalink }}">
+            <span class="ls-perm" aria-hidden="true">-rw-r--r--</span>
+            <time class="ls-date" datetime="{{ .Date.Format "2006-01-02" }}">{{ .Date.Format "01.02" }}</time>
+            <span class="ls-size">{{ $chars }}<small>字</small></span>
+            <span class="ls-main">
+              <span class="ls-title">{{ .Title }}</span>
+              {{ with .Description }}<span class="ls-sum">{{ . | plainify | truncate 120 }}</span>{{ end }}
+            </span>
+            <span class="ls-go" aria-hidden="true">→</span>
+          </a>
+        </li>
+      {{ end }}
+    </ol>
+  </section>
+  {{ end }}
 
-{{ if gt $paginator.TotalPages 1 }}
-<nav class="pager">
-  {{ with $paginator.Prev }}<a href="{{ .URL }}">← 新一点的</a>{{ end }}
-  <span class="muted">{{ $paginator.PageNumber }} / {{ $paginator.TotalPages }}</span>
-  {{ with $paginator.Next }}<a href="{{ .URL }}">旧一点的 →</a>{{ end }}
-</nav>
-{{ end }}
+  {{ if gt $paginator.TotalPages 1 }}
+  <nav class="pager">
+    {{ with $paginator.Prev }}<a href="{{ .URL }}">← 新一点的</a>{{ else }}<span></span>{{ end }}
+    <span class="muted">{{ $paginator.PageNumber }} / {{ $paginator.TotalPages }}</span>
+    {{ with $paginator.Next }}<a href="{{ .URL }}">旧一点的 →</a>{{ else }}<span></span>{{ end }}
+  </nav>
+  {{ end }}
+</div>
 {{ end }}

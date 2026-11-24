@@ -1,31 +1,84 @@
 {{ define "main" }}
+{{ $isPost := eq .Section "posts" }}
 {{ $chars := .Content | plainify | countrunes }}
-<article class="post">
+{{ $mins := math.Max 1 (math.Ceil (div (float $chars) 450)) | int }}
+
+{{/* 目录：h2–h4，至少 3 条才出；层级按「实际出现过的级别」重新编号，h2 下直接跟 h4 也不会空缩进 */}}
+{{ $toc := partial "toc-flat.html" .Fragments.Headings }}
+{{ $levels := slice }}
+{{ range $toc }}{{ $levels = $levels | append .level }}{{ end }}
+{{ $levels = $levels | uniq | sort }}
+{{ $hasToc := ge (len $toc) 3 }}
+
+<div class="wrap">
+<article class="post{{ if $hasToc }} has-toc{{ end }}">
   <header class="post-head">
-    <h1>{{ .Title }}</h1>
+    {{ $file := printf "%s.md" (path.Base (strings.TrimSuffix "/" .RelPermalink)) }}
+    {{ $dir := path.Dir (strings.TrimPrefix "/" (strings.TrimSuffix "/" .RelPermalink)) }}
+    <p class="prompt"><span class="prompt-user">{{ site.Params.author }}@blog</span>:<span class="prompt-dir">~</span>$ <span class="prompt-cmd">cat {{ if ne $dir "." }}{{ $dir }}/{{ end }}{{ $file }}</span></p>
+    <h1 class="post-title">{{ .Title }}</h1>
     {{ with .Description }}<p class="post-lede">{{ . }}</p>{{ end }}
-    {{ if not .Date.IsZero }}
-    <p class="meta">
-      {{ .Date.Format "2006.01.02" }}
-      {{ with .Params.tags }} · {{ delimit . " / " }}{{ end }}
-      <span class="meta-sep">/</span> {{ $chars }} 字
-    </p>
+    {{ if and $isPost (not .Date.IsZero) }}
+    <ul class="post-meta">
+      <li><span class="k">date</span><time datetime="{{ .Date.Format "2006-01-02" }}">{{ .Date.Format "2006.01.02" }}</time></li>
+      <li><span class="k">size</span>{{ $chars }} 字</li>
+      <li><span class="k">read</span>约 {{ $mins }} 分钟</li>
+      {{ range .Params.tags }}<li class="tag">#{{ . }}</li>{{ end }}
+    </ul>
     {{ end }}
   </header>
-  <div class="prose">
-    {{ .Content }}
-  </div>
-  {{ with .Params.github }}
-  <p class="page-cta"><a class="btn" href="{{ . }}" rel="me" target="_blank">GitHub ↗</a></p>
+
+  {{ if $hasToc }}
+  <details class="toc toc-inline">
+    <summary>目录<span class="toc-count">{{ len $toc }}</span></summary>
+    {{ partial "inline/toc-list.html" (dict "toc" $toc "levels" $levels) }}
+  </details>
   {{ end }}
-  {{ if eq .Section "posts" }}{{ partial "sign.html" . }}{{ end }}
+
+  <div class="post-body">
+    {{ if $hasToc }}
+    <aside class="toc toc-side" aria-label="目录">
+      <div class="toc-in">
+        <p class="toc-label">目录</p>
+        {{ partial "inline/toc-list.html" (dict "toc" $toc "levels" $levels) }}
+      </div>
+    </aside>
+    {{ end }}
+    <div class="prose">
+      {{ .Content }}
+    </div>
+  </div>
+
+  {{ with .Params.github }}
+  <p class="page-cta"><a class="btn" href="{{ . }}" rel="me noopener" target="_blank">GitHub ↗</a></p>
+  {{ end }}
+
+  {{ if $isPost }}
+  <footer class="post-foot">
+    <p class="post-eof" aria-hidden="true">EOF</p>
+    <div class="post-foot-row">
+      {{ partial "sign.html" . }}
+      <a class="to-top" href="#top" data-no-swup>回到顶部 ↑</a>
+    </div>
+  </footer>
+  {{ end }}
 </article>
 
-{{ if and (eq .Section "posts") (or .PrevInSection .NextInSection) }}
-<nav class="post-nav">
-  {{ with .PrevInSection }}<a href="{{ .RelPermalink }}"><span class="muted">← 上一篇</span><span>{{ .Title }}</span></a>{{ end }}
-  {{ with .NextInSection }}<a class="post-nav-next" href="{{ .RelPermalink }}"><span class="muted">下一篇 →</span><span>{{ .Title }}</span></a>{{ end }}
+{{ if and $isPost (or .PrevInSection .NextInSection) }}
+<nav class="post-nav" aria-label="相邻文章">
+  {{ with .PrevInSection }}<a class="post-nav-prev" href="{{ .RelPermalink }}"><span class="post-nav-dir">← 上一篇</span><span class="post-nav-title">{{ .Title }}</span></a>{{ else }}<span></span>{{ end }}
+  {{ with .NextInSection }}<a class="post-nav-next" href="{{ .RelPermalink }}"><span class="post-nav-dir">下一篇 →</span><span class="post-nav-title">{{ .Title }}</span></a>{{ end }}
 </nav>
 {{ end }}
+</div>
+{{ end }}
 
+{{ define "partials/inline/toc-list.html" }}
+<ol class="toc-list">
+  {{ range .toc }}
+    {{ $lv := .level }}{{ $depth := 0 }}
+    {{ range $i, $l := $.levels }}{{ if eq $l $lv }}{{ $depth = $i }}{{ end }}{{ end }}
+    <li class="toc-d{{ $depth }}"><a href="#{{ .id }}" data-no-swup>{{ .title }}</a></li>
+  {{ end }}
+</ol>
 {{ end }}
