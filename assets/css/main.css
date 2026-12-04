@@ -409,10 +409,8 @@ html:not(.js-motion) .site-head { background: var(--paper); }
 }
 .sign-note { font-family: var(--mono); font-size: .7rem; letter-spacing: .06em; color: var(--ink-soft); }
 
-/* 占位槽：形象图到位后只换槽内容，尺寸不变 */
-/* 站点标记（企鹅）：签名位 26px，空态/维护页 64px */
+/* 站点标记（鹿）：签名位 26px */
 .mark { width: 26px; height: 26px; flex: 0 0 26px; display: block; }
-.mark-lg { width: 64px; height: 64px; flex-basis: 64px; }
 
 /* ---------- 归档 ---------- */
 .page-head { padding: 3.2rem 0 1.4rem; border-bottom: 1px solid var(--rule); }
