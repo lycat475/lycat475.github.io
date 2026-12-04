@@ -6,15 +6,17 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="color-scheme" content="light dark">
   <title>写作台 · lycat475</title>
-  <script src="/js/theme-init.js?v=1"></script>
+  <script src="/js/theme-init.js?v=2"></script>
   <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
   <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
-  <link rel="stylesheet" href="./admin.css?v=1">
+  <link rel="stylesheet" href="./admin.css?v=2">
 </head>
 <body class="admin">
 
   <!-- ========== 登录 ========== -->
   <div id="login-view" class="login-view">
+    <button id="login-theme-toggle" class="theme-toggle login-theme-toggle" type="button"
+            aria-label="切换到暗色" aria-pressed="false"></button>
     <main class="login-card" aria-labelledby="login-title">
       <div class="login-mark" aria-hidden="true"><img src="/deer-sign.png" alt="" width="30" height="30"></div>
       <p class="login-kicker">LYCAT475 · WRITING DESK</p>
@@ -78,7 +80,8 @@
           <span class="deploy-dot" aria-hidden="true"></span>
           <span class="deploy-text">部署状态</span>
         </a>
-        <button id="theme-toggle" class="icon-btn theme-btn" type="button" aria-label="切换亮暗主题">◐</button>
+        <button id="theme-toggle" class="theme-toggle topbar-theme" type="button"
+                aria-label="切换到暗色" aria-pressed="false"></button>
         <a class="icon-btn view-site" href="/" target="_blank" rel="noopener" aria-label="查看博客">查看博客</a>
         <button id="logout-btn" class="btn btn-ghost logout-btn" type="button">退出</button>
       </div>
@@ -117,11 +120,6 @@
                 <span id="post-status" class="post-status"></span>
               </div>
               <div class="editor-actions">
-                <div class="pane-switch" role="group" aria-label="编辑与预览布局">
-                  <button class="pane-btn" type="button" data-pane="edit">编辑</button>
-                  <button class="pane-btn is-active" type="button" data-pane="split">分屏</button>
-                  <button class="pane-btn" type="button" data-pane="preview">预览</button>
-                </div>
                 <button id="save-post-btn" class="btn btn-primary btn-small" type="button">保存发布</button>
               </div>
             </div>
@@ -146,10 +144,20 @@
               </div>
             </div>
 
-            <div class="editor-tools" role="toolbar" aria-label="编辑工具">
-              <button id="insert-image-btn" class="btn btn-small" type="button">插入图片</button>
-              <button id="import-md-btn" class="btn btn-small" type="button">导入 .md / 文件夹</button>
-              <button id="clean-escapes-btn" class="btn btn-small" type="button">清理粘贴转义</button>
+            <div class="editor-tools" role="toolbar" aria-label="Markdown 编辑工具">
+              <div id="post-format-tools" class="format-tools"></div>
+              <div class="tools-file">
+                <button id="insert-image-btn" class="btn btn-small" type="button">插入图片</button>
+                <button id="import-md-btn" class="btn btn-small" type="button">导入 .md</button>
+                <button id="clean-escapes-btn" class="btn btn-small" type="button">清理转义</button>
+              </div>
+              <div class="pane-switch" role="group" aria-label="编辑与预览布局">
+                <button class="pane-btn" type="button" data-pane="edit">编辑</button>
+                <button class="pane-btn is-active" type="button" data-pane="split">分屏</button>
+                <button class="pane-btn" type="button" data-pane="preview">预览</button>
+              </div>
+              <button id="post-focus-btn" class="btn btn-small focus-btn" type="button"
+                      data-focus-toggle aria-pressed="false">专注</button>
               <span class="tools-spacer"></span>
               <button id="delete-post-btn" class="btn btn-small btn-danger" type="button" disabled>删除文章</button>
               <input id="post-image-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp" multiple hidden>
@@ -164,6 +172,13 @@
               <div class="preview-pane">
                 <article id="preview" class="preview-prose" aria-label="预览"></article>
               </div>
+            </div>
+
+            <div id="post-statusbar" class="statusbar" role="status" aria-live="off">
+              <span data-stat="chars">0 字</span>
+              <span data-stat="read">约 1 分钟</span>
+              <span data-stat="cursor">行 1:列 1</span>
+              <span data-stat="save" class="statusbar-save">未保存</span>
             </div>
           </section>
         </div>
@@ -208,8 +223,20 @@
                 <input id="about-github" type="text" placeholder="https://github.com/…" autocomplete="off" spellcheck="false">
               </label>
             </div>
+            <div class="editor-tools about-tools" role="toolbar" aria-label="关于页 Markdown 工具">
+              <div id="about-format-tools" class="format-tools"></div>
+              <span class="tools-spacer"></span>
+              <button id="about-focus-btn" class="btn btn-small focus-btn" type="button"
+                      data-focus-toggle aria-pressed="false">专注</button>
+            </div>
             <textarea id="about-input" class="editor-input about-input" spellcheck="false"
                       placeholder="content/about/index.md …" aria-label="关于页面 Markdown"></textarea>
+            <div id="about-statusbar" class="statusbar" role="status" aria-live="off">
+              <span data-stat="chars">0 字</span>
+              <span data-stat="read">约 1 分钟</span>
+              <span data-stat="cursor">行 1:列 1</span>
+              <span data-stat="save" class="statusbar-save">已载入</span>
+            </div>
           </div>
           <div class="preview-pane about-preview-pane">
             <article id="about-preview" class="preview-prose" aria-label="关于预览"></article>
@@ -221,9 +248,10 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <div id="modal-root" class="modal-root" hidden></div>
+  <button id="focus-exit" class="focus-exit" type="button" aria-label="退出专注模式">退出专注 · Esc</button>
 
-  <script src="./github.js?v=1"></script>
-  <script src="./md.js?v=1"></script>
-  <script src="./app.js?v=1"></script>
+  <script src="./github.js?v=2"></script>
+  <script src="./md.js?v=2"></script>
+  <script src="./app.js?v=2"></script>
 </body>
 </html>

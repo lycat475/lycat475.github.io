@@ -300,11 +300,46 @@ code, kbd, samp { font-family: var(--mono); }
 .deploy-pill.is-success { border-color: color-mix(in srgb, #4f7d46 38%, var(--rule)); }
 .deploy-pill.is-failure { border-color: color-mix(in srgb, var(--accent) 45%, var(--rule)); }
 
-.theme-btn { font-size: .95rem; }
-:root[data-theme="dark"] .theme-btn::before { content: "☀"; }
-.theme-btn::before { content: "◐"; }
-.theme-btn { font-size: 0; }
-.theme-btn::before { font-size: .98rem; }
+/* ---------- 主题切换：与博客前台一致的 ◐ / ☀ + 圆形扩散 ---------- */
+.theme-toggle {
+  font-family: var(--mono); font-size: .82rem; line-height: 1;
+  color: var(--ink-soft); background: none; border: 0;
+  padding: 0 0 3px; cursor: pointer; border-bottom: 1px solid transparent;
+  transition: color .18s ease, border-color .18s ease;
+}
+.theme-toggle::before { content: "◐"; }
+:root[data-theme="dark"] .theme-toggle::before { content: "☀"; }
+.theme-toggle:hover { color: var(--ink); border-bottom-color: var(--rule); }
+.topbar-theme {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 38px; height: 38px; padding: 0;
+  font-size: .98rem;
+}
+.login-theme-toggle {
+  position: fixed; top: 1.05rem; right: 1.2rem; z-index: 30;
+  padding: .35rem .4rem;
+  font-size: .98rem;
+}
+
+/* 主题切换的圆形揭示（复刻 assets/css/main.css） */
+@keyframes theme-circle-in {
+  from { clip-path: circle(0 at var(--vt-x, 50%) var(--vt-y, 50%)); }
+  to   { clip-path: circle(var(--vt-r, 150vmax) at var(--vt-x, 50%) var(--vt-y, 50%)); }
+}
+html.theme-vt::view-transition-old(root) {
+  animation: none;
+  opacity: 1;
+  z-index: 1;
+}
+html.theme-vt::view-transition-new(root) {
+  animation: theme-circle-in .45s cubic-bezier(.4, 0, .2, 1) both;
+  z-index: 2;
+}
+html.theme-vt::view-transition-group(root) { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  html.theme-vt::view-transition-new(root),
+  html.theme-vt::view-transition-old(root) { animation: none; }
+}
 
 .view-site { width: auto; padding: 0 .55rem; font-size: .72rem; letter-spacing: .04em; }
 .logout-btn { min-height: 32px; padding: .26rem .6rem; font-size: .7rem; }
@@ -510,8 +545,83 @@ code, kbd, samp { font-family: var(--mono); }
 }
 .editor-tools .btn { min-height: 29px; padding: .22rem .58rem; font-size: .68rem; }
 .tools-spacer { flex: 1 1 auto; }
+.tools-file {
+  display: inline-flex; align-items: center; flex-wrap: wrap; gap: .3rem;
+  padding-left: .45rem; border-left: 1px solid var(--rule-soft);
+}
 .btn-danger { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 34%, var(--rule)); }
 .btn-danger:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
+#delete-post-btn { margin-left: auto; }
+
+/* ---------- Markdown 格式工具栏：纸面细线分组 ---------- */
+.format-tools {
+  display: flex; align-items: center; flex-wrap: wrap;
+  gap: .2rem .28rem; min-width: 0;
+}
+.format-group {
+  display: inline-flex; align-items: center; flex-wrap: wrap; gap: .14rem;
+  padding-right: .4rem; border-right: 1px solid var(--rule-soft);
+}
+.format-group:last-child { border-right: 0; padding-right: 0; }
+.tool-btn {
+  min-height: 28px; padding: .08rem .42rem;
+  border: 1px solid transparent; border-radius: 2px;
+  background: transparent; color: var(--ink-soft);
+  font-family: var(--mono); font-size: .67rem; line-height: 1.2;
+  letter-spacing: .02em;
+  transition: color .14s ease, background-color .14s ease, border-color .14s ease;
+}
+.tool-btn:hover { color: var(--ink); background: var(--paper-2); border-color: var(--rule); }
+.tool-btn:active { color: var(--accent); border-color: var(--accent); }
+.code-lang {
+  min-height: 28px; max-width: 5.6rem; padding: .08rem .3rem;
+  border: 1px solid var(--rule); border-radius: 2px;
+  background: transparent; color: var(--ink-soft);
+  font-family: var(--mono); font-size: .64rem;
+  outline: none;
+}
+.code-lang:focus { border-color: var(--accent); color: var(--ink); }
+.focus-btn[aria-pressed="true"] {
+  border-color: var(--accent); color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+
+/* ---------- 底部极简状态栏 ---------- */
+.statusbar {
+  flex: 0 0 auto;
+  display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .9rem;
+  min-height: 30px; padding: .24rem 1.1rem;
+  border-top: 1px solid var(--rule);
+  background: color-mix(in srgb, var(--paper-2) 40%, var(--paper));
+  font-family: var(--mono); font-size: .61rem; line-height: 1.5;
+  letter-spacing: .02em; color: var(--ink-soft);
+}
+.statusbar [data-stat] { white-space: nowrap; }
+.statusbar-save { margin-left: auto; color: var(--accent); }
+
+/* ---------- 专注模式 ---------- */
+.focus-exit {
+  position: fixed; top: .55rem; left: 50%; z-index: 260;
+  transform: translate(-50%, -160%); opacity: 0; pointer-events: none;
+  min-height: 30px; padding: .22rem .7rem;
+  border: 1px solid var(--rule); border-radius: 999px;
+  background: var(--paper); color: var(--ink-soft);
+  font-family: var(--mono); font-size: .64rem; letter-spacing: .06em;
+  box-shadow: 0 8px 26px -16px rgba(0, 0, 0, .55);
+  transition: opacity .2s ease, transform .2s ease, color .18s ease, border-color .18s ease;
+}
+.focus-exit:hover { color: var(--accent); border-color: var(--accent); }
+body.focus-mode .focus-exit { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+body.focus-mode .topbar,
+body.focus-mode .post-sidebar,
+body.focus-mode .post-meta,
+body.focus-mode .editor-bar,
+body.focus-mode .about-head,
+body.focus-mode .about-meta { display: none !important; }
+body.focus-mode #workspace { height: 100vh; height: 100dvh; }
+body.focus-mode .posts-layout { grid-template-columns: minmax(0, 1fr); }
+body.focus-mode .editor-tools { padding-top: 2.2rem; }
+body.focus-mode .about-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 
 .attachment-bar {
   flex: 0 0 auto;
@@ -902,8 +1012,13 @@ code, kbd, samp { font-family: var(--mono); }
   .pane-btn { min-height: 44px; padding: .18rem .55rem; }
   .pane-switch [data-pane="split"] { display: none; }
   .post-meta { padding: .6rem .8rem .55rem; }
-  .editor-tools { padding: .4rem .65rem; }
+  .editor-tools { padding: .4rem .65rem; gap: .3rem; }
   .editor-tools .btn { min-height: 40px; }
+  .format-tools { gap: .16rem .22rem; }
+  .format-group { padding-right: .28rem; }
+  .tool-btn { min-height: 36px; }
+  .code-lang { min-height: 36px; }
+  .statusbar { padding: .2rem .65rem; gap: .2rem .6rem; }
   .attachment-bar { padding: .45rem .65rem; max-height: 7rem; }
   .attach-chip { max-width: 11.5rem; }
   .meta-row { gap: .3rem .8rem; }

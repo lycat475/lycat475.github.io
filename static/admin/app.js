@@ -37,6 +37,7 @@
     deleting: false,
     previewTimer: null,
     draftTimer: null,
+    editors: { post: null, about: null },
 
     gallery: {
       loaded: false,
@@ -143,6 +144,10 @@
 
   function setStatus(text) {
     if (els.postStatus) els.postStatus.textContent = text || '';
+    if (state.editors && state.editors.post) {
+      var saveText = /^(草稿|已发布|新文章|未保存|正在提交|已保存|保存失败)/.test(text || '') ? text : '';
+      state.editors.post.setSaveState(saveText);
+    }
   }
 
   function toast(message, type) {
@@ -308,9 +313,78 @@
      主题 / 侧栏 / 视图 / 弹窗
      ============================================================ */
 
-  function setTheme(theme) {
+  function syncThemeButtons() {
+    var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    var label = dark ? '切换到亮色' : '切换到暗色';
+    $$('.theme-toggle').forEach(function (btn) {
+      btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
+      btn.setAttribute('aria-label', label);
+      btn.setAttribute('title', label);
+    });
+  }
+
+  function applyTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
     try { localStorage.setItem('theme', theme); } catch (e) {}
+    syncThemeButtons();
+  }
+
+  var themeVTToken = 0;
+
+  function toggleTheme(btn) {
+    var root = document.documentElement;
+    var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (!document.startViewTransition || reduce || !btn) {
+      applyTheme(next);
+      return;
+    }
+
+    // 圆心 = 按钮中心；半径 = 到视口最远角的距离（与前台 site.js 一致）
+    var r = btn.getBoundingClientRect();
+    var x = r.left + r.width / 2;
+    var y = r.top + r.height / 2;
+    var far = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+    root.style.setProperty('--vt-x', x + 'px');
+    root.style.setProperty('--vt-y', y + 'px');
+    root.style.setProperty('--vt-r', Math.ceil(far) + 'px');
+
+    var token = ++themeVTToken;
+    root.classList.add('theme-vt');
+    try {
+      var vt = document.startViewTransition(function () { applyTheme(next); });
+      // 连点时浏览器会跳过上一次过渡，ready 的 reject 不接住会在控制台留下 AbortError。
+      if (vt.ready && vt.ready.catch) vt.ready.catch(function () {});
+      var done = function () {
+        // 只让最后一次切换清掉标记：连点时前一次结束不会打断后一次动画。
+        if (token !== themeVTToken) return;
+        root.classList.remove('theme-vt');
+      };
+      vt.finished.then(done, done);
+    } catch (err) {
+      root.classList.remove('theme-vt');
+      applyTheme(next);
+    }
+  }
+
+  function bindThemeToggle() {
+    document.addEventListener('click', function (event) {
+      var btn = event.target.closest ? event.target.closest('.theme-toggle') : null;
+      // 过渡快照层会吃掉点击（第二次点击 target 变成 <html>）：坐标落在按钮上照常切换。
+      if (!btn && event.target === document.documentElement && document.documentElement.classList.contains('theme-vt')) {
+        var toggles = $$('.theme-toggle');
+        for (var i = 0; i < toggles.length; i++) {
+          var br = toggles[i].getBoundingClientRect();
+          if (br.width && event.clientX >= br.left && event.clientX <= br.right &&
+              event.clientY >= br.top && event.clientY <= br.bottom) {
+            btn = toggles[i];
+            break;
+          }
+        }
+      }
+      if (btn) toggleTheme(btn);
+    });
   }
 
   function isMobile() {
@@ -440,6 +514,7 @@
     if (els.appView) els.appView.hidden = true;
     if (els.loginView) els.loginView.hidden = false;
     document.body.classList.remove('is-authed');
+    setFocusMode(false);
     stopDeployPolling();
     if (els.loginError) {
       els.loginError.textContent = message || '';
@@ -1860,6 +1935,7 @@
       if (els.aboutGithub) els.aboutGithub.value = parsed.meta.github != null ? String(parsed.meta.github) : '';
       if (els.aboutInput) els.aboutInput.value = parsed.body;
       renderAboutPreview();
+      if (state.editors.about) state.editors.about.setSaveState('已载入');
       return parsed;
     }).catch(function (err) {
       if (err && err.status === 404) {
@@ -1870,6 +1946,7 @@
         if (els.aboutGithub) els.aboutGithub.value = '';
         if (els.aboutInput) els.aboutInput.value = '';
         renderAboutPreview();
+        if (state.editors.about) state.editors.about.setSaveState('未保存');
         toast('关于页文件还不存在，保存后会创建。');
       } else {
         toast(friendlyError(err), 'error');
@@ -1926,6 +2003,7 @@
       els.saveAboutBtn.disabled = true;
       els.saveAboutBtn.textContent = '提交中…';
     }
+    if (state.editors.about) state.editors.about.setSaveState('提交中…');
 
     return GH.commitFiles({
       message: 'about: 更新关于页',
@@ -1933,9 +2011,11 @@
     }).then(function () {
       state.about.meta = meta;
       state.about.body = els.aboutInput ? els.aboutInput.value : '';
+      if (state.editors.about) state.editors.about.setSaveState('已保存 ' + timeText());
       toast('关于页已提交', 'success');
       startDeployPolling();
     }).catch(function (err) {
+      if (state.editors.about) state.editors.about.setSaveState('保存失败');
       toast(friendlyError(err), 'error');
     }).then(function () {
       if (els.saveAboutBtn) {
@@ -2038,14 +2118,463 @@
   }
 
   /* ============================================================
+     Markdown 编辑器增强（文章正文 + 关于页共用）
+     ============================================================ */
+
+  function selectedLineBounds(value, start, end) {
+    var from = value.lastIndexOf('\n', start - 1) + 1;
+    var probe = end;
+    // 选区正好停在下一行行首时，不要把下一行算进来
+    if (end > start && value.charAt(end - 1) === '\n') probe = end - 1;
+    var to = value.indexOf('\n', probe);
+    if (to === -1) to = value.length;
+    return { from: from, to: to };
+  }
+
+  function remapSelection(start, end, from, to, oldLines, newLines, outLength) {
+    function locate(rel) {
+      var idx = 0;
+      var acc = 0;
+      while (idx < oldLines.length - 1 && acc + oldLines[idx].length + 1 <= rel) {
+        acc += oldLines[idx].length + 1;
+        idx++;
+      }
+      var col = rel - acc;
+      var newAcc = 0;
+      for (var i = 0; i < idx; i++) newAcc += newLines[i].length + 1;
+      var delta = newLines[idx].length - oldLines[idx].length;
+      return from + newAcc + Math.max(0, Math.min(col + delta, newLines[idx].length));
+    }
+    var s = locate(Math.max(0, start - from));
+    var e = end >= to ? from + outLength : locate(Math.max(0, end - from));
+    if (e < s) e = s;
+    return { start: s, end: e };
+  }
+
+  function transformSelectedLines(ta, transform) {
+    var value = ta.value;
+    var start = ta.selectionStart;
+    var end = ta.selectionEnd;
+    var bounds = selectedLineBounds(value, start, end);
+    var block = value.slice(bounds.from, bounds.to);
+    var oldLines = block.split('\n');
+    var newLines = transform(oldLines);
+    var out = newLines.join('\n');
+    if (out === block) return;
+    var mapped = remapSelection(start, end, bounds.from, bounds.to, oldLines, newLines, out.length);
+    replaceRange(ta, bounds.from, bounds.to, out, mapped.start, mapped.end);
+  }
+
+  // 优先 execCommand('insertText')：浏览器会把它并进原生撤销栈（Ctrl+Z）。
+  function replaceRange(ta, start, end, text, selectStart, selectEnd) {
+    if (!ta) return;
+    ta.focus();
+    ta.setSelectionRange(start, end);
+    var ok = false;
+    try { ok = document.execCommand('insertText', false, text); } catch (err) { ok = false; }
+    if (!ok) {
+      if (typeof ta.setRangeText === 'function') {
+        ta.setRangeText(text, start, end, 'end');
+      } else {
+        var value = ta.value;
+        ta.value = value.slice(0, start) + text + value.slice(end);
+        var pos = start + text.length;
+        ta.setSelectionRange(pos, pos);
+      }
+      if (typeof Event === 'function') ta.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    if (selectStart != null) {
+      var max = ta.value.length;
+      ta.setSelectionRange(Math.min(selectStart, max), Math.min(selectEnd == null ? selectStart : selectEnd, max));
+      if (typeof Event === 'function') ta.dispatchEvent(new Event('select', { bubbles: true }));
+    }
+    ta.focus();
+  }
+
+  function wrapSelection(ta, open, close, placeholder, unwrap) {
+    var value = ta.value;
+    var start = ta.selectionStart;
+    var end = ta.selectionEnd;
+
+    if (end > start) {
+      var inner = value.slice(start, end);
+      if (unwrap && inner.length >= open.length + close.length &&
+          inner.slice(0, open.length) === open && inner.slice(inner.length - close.length) === close) {
+        var bare = inner.slice(open.length, inner.length - close.length);
+        replaceRange(ta, start, end, bare, start, start + bare.length);
+      } else {
+        replaceRange(ta, start, end, open + inner + close, start + open.length, end + open.length);
+      }
+      return;
+    }
+
+    var ph = placeholder || '';
+    replaceRange(ta, start, end, open + ph + close, start + open.length, start + open.length + ph.length);
+  }
+
+  function applyLinePrefix(ta, prefix, testRe, stripRe) {
+    transformSelectedLines(ta, function (lines) {
+      var content = lines.filter(function (line) { return line.trim(); });
+      var all = content.length > 0 && content.every(function (line) { return testRe.test(line); });
+      return lines.map(function (line) {
+        if (!line.trim()) return line;
+        if (all) return line.replace(testRe, '');
+        return prefix + line.replace(stripRe, '');
+      });
+    });
+  }
+
+  function insertCodeBlock(ta, lang) {
+    lang = lang || 'plain';
+    var value = ta.value;
+    var start = ta.selectionStart;
+    var end = ta.selectionEnd;
+    var selected = value.slice(start, end);
+    var fence = '```';
+    var info = lang === 'plain' ? '' : lang;
+    var lead = start > 0 && value.charAt(start - 1) !== '\n' ? '\n' : '';
+    var text = lead + fence + info + '\n' + selected +
+      (selected && selected.charAt(selected.length - 1) !== '\n' ? '\n' : '') + fence + '\n';
+    var innerStart = start + lead.length + fence.length + info.length + 1;
+    replaceRange(ta, start, end, text, innerStart, innerStart + selected.length);
+  }
+
+  function insertTable(ta) {
+    var value = ta.value;
+    var start = ta.selectionStart;
+    var end = ta.selectionEnd;
+    var lead = start > 0 && value.charAt(start - 1) !== '\n' ? '\n' : '';
+    var text = lead + '| 列 1 | 列 2 | 列 3 |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |\n';
+    replaceRange(ta, start, end, text, start + lead.length + 2, start + lead.length + 3);
+  }
+
+  function insertHr(ta) {
+    var value = ta.value;
+    var start = ta.selectionStart;
+    var end = ta.selectionEnd;
+    var lead = start > 0 && value.charAt(start - 1) !== '\n' ? '\n' : '';
+    var text = lead + '---\n';
+    replaceRange(ta, start, end, text, start + text.length, start + text.length);
+  }
+
+  function insertFootnote(ta) {
+    var value = ta.value;
+    var n = 1;
+    var re = /\[\^(\d+)\]/g;
+    var m;
+    while ((m = re.exec(value))) n = Math.max(n, parseInt(m[1], 10) + 1);
+    var ref = '[^' + n + ']';
+    replaceRange(ta, ta.selectionStart, ta.selectionEnd, ref,
+      ta.selectionStart + ref.length, ta.selectionStart + ref.length);
+  }
+
+  function insertLink(ta) {
+    var value = ta.value;
+    var start = ta.selectionStart;
+    var end = ta.selectionEnd;
+    var selected = value.slice(start, end);
+    if (selected) {
+      var text = '[' + selected + '](https://)';
+      replaceRange(ta, start, end, text, start + selected.length + 3, start + selected.length + 11);
+    } else {
+      var empty = '[链接文字](https://)';
+      replaceRange(ta, start, end, empty, start + 1, start + 5);
+    }
+  }
+
+  function runFormatCommand(ta, cmd, toolbar) {
+    if (!ta) return;
+    if (cmd === 'h2') return applyLinePrefix(ta, '## ', /^##[ \t]+/, /^#{1,6}[ \t]+/);
+    if (cmd === 'h3') return applyLinePrefix(ta, '### ', /^###[ \t]+/, /^#{1,6}[ \t]+/);
+    if (cmd === 'bold') return wrapSelection(ta, '**', '**', '', true);
+    if (cmd === 'italic') return wrapSelection(ta, '*', '*', '', true);
+    if (cmd === 'strike') return wrapSelection(ta, '~~', '~~', '', true);
+    if (cmd === 'code') return wrapSelection(ta, '`', '`', '', true);
+    if (cmd === 'link') return insertLink(ta);
+    if (cmd === 'quote') return applyLinePrefix(ta, '> ', /^>[ \t]?/, /^(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|>\s?)/);
+    if (cmd === 'ul') return applyLinePrefix(ta, '- ', /^[-*+][ \t]+(?!\[[ xX]\])/, /^(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|>\s?)/);
+    if (cmd === 'ol') return applyLinePrefix(ta, '1. ', /^\d+[.)][ \t]+/, /^(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|>\s?)/);
+    if (cmd === 'task') return applyLinePrefix(ta, '- [ ] ', /^[-*+][ \t]+\[[ xX]\][ \t]+/, /^(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|>\s?)/);
+    if (cmd === 'table') return insertTable(ta);
+    if (cmd === 'hr') return insertHr(ta);
+    if (cmd === 'footnote') return insertFootnote(ta);
+    if (cmd === 'codeblock') {
+      var select = toolbar ? toolbar.querySelector('.code-lang') : null;
+      return insertCodeBlock(ta, select ? select.value : 'plain');
+    }
+  }
+
+  function buildFormatToolbar(container, ta) {
+    if (!container || container.getAttribute('data-ready') === '1') return;
+    container.setAttribute('data-ready', '1');
+
+    var groups = [
+      [{ text: 'H2', title: '二级标题', cmd: 'h2' }, { text: 'H3', title: '三级标题', cmd: 'h3' }],
+      [{ text: 'B', title: '加粗（Ctrl+B）', cmd: 'bold' }, { text: 'I', title: '斜体（Ctrl+I）', cmd: 'italic' },
+       { text: 'S', title: '删除线', cmd: 'strike' }, { text: 'code', title: '行内代码（Ctrl+E）', cmd: 'code' }],
+      [{ text: '代码块', title: '插入代码块', cmd: 'codeblock' }, { text: '引用', title: '引用', cmd: 'quote' },
+       { text: '列表', title: '无序列表', cmd: 'ul' }, { text: '1.', title: '有序列表', cmd: 'ol' },
+       { text: '任务', title: '任务清单', cmd: 'task' }],
+      [{ text: '链接', title: '链接（Ctrl+K）', cmd: 'link' }, { text: '表格', title: '插入 3×2 表格', cmd: 'table' },
+       { text: '分割线', title: '分割线', cmd: 'hr' }, { text: '脚注', title: '脚注 [^1]', cmd: 'footnote' }]
+    ];
+
+    groups.forEach(function (items, index) {
+      var group = document.createElement('div');
+      group.className = 'format-group';
+      items.forEach(function (item) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'tool-btn';
+        btn.textContent = item.text;
+        btn.setAttribute('title', item.title);
+        btn.setAttribute('aria-label', item.title);
+        btn.setAttribute('data-cmd', item.cmd);
+        group.appendChild(btn);
+      });
+      if (index === 2) {
+        var select = document.createElement('select');
+        select.className = 'code-lang';
+        select.setAttribute('aria-label', '代码块语言');
+        select.setAttribute('title', '代码块语言');
+        ['plain', 'python', 'bash', 'sql', 'js', 'html', 'yaml'].forEach(function (lang) {
+          var opt = document.createElement('option');
+          opt.value = lang;
+          opt.textContent = lang;
+          select.appendChild(opt);
+        });
+        group.appendChild(select);
+      }
+      container.appendChild(group);
+    });
+
+    container.addEventListener('click', function (event) {
+      var btn = event.target.closest ? event.target.closest('[data-cmd]') : null;
+      if (!btn) return;
+      event.preventDefault();
+      runFormatCommand(ta, btn.getAttribute('data-cmd'), container);
+    });
+  }
+
+  function handleTab(ta, shift) {
+    var value = ta.value;
+    var start = ta.selectionStart;
+    var end = ta.selectionEnd;
+    var multi = value.slice(start, end).indexOf('\n') !== -1;
+
+    if (!multi) {
+      if (shift) {
+        var from = value.lastIndexOf('\n', start - 1) + 1;
+        var lead = /^ {1,2}/.exec(value.slice(from));
+        if (lead) {
+          var n = lead[0].length;
+          var s = Math.max(from, start - n);
+          var e = Math.max(from, end - n);
+          replaceRange(ta, from, from + n, '', s, e);
+        }
+        return;
+      }
+      replaceRange(ta, start, end, '  ', start + 2, start + 2);
+      return;
+    }
+
+    var bounds = selectedLineBounds(value, start, end);
+    var block = value.slice(bounds.from, bounds.to);
+    var oldLines = block.split('\n');
+    var newLines = oldLines.map(function (line) {
+      return shift ? line.replace(/^ {1,2}/, '') : '  ' + line;
+    });
+    var out = newLines.join('\n');
+    if (out === block) return;
+    var mapped = remapSelection(start, end, bounds.from, bounds.to, oldLines, newLines, out.length);
+    replaceRange(ta, bounds.from, bounds.to, out, mapped.start, mapped.end);
+  }
+
+  function continueMarkdownLine(ta) {
+    var value = ta.value;
+    var start = ta.selectionStart;
+    var end = ta.selectionEnd;
+    if (start !== end) return false;
+
+    var lineStart = value.lastIndexOf('\n', start - 1) + 1;
+    var line = value.slice(lineStart, start);
+    var lineEnd = value.indexOf('\n', start);
+    if (lineEnd === -1) lineEnd = value.length;
+    var fullLine = value.slice(lineStart, lineEnd);
+
+    // 引用：仅有 > 前缀时退出，否则续行
+    var quoteEmpty = /^(\s*)(?:>\s?)+$/.exec(fullLine);
+    if (quoteEmpty) {
+      replaceRange(ta, lineStart, lineEnd, '', lineStart, lineStart);
+      return true;
+    }
+    var quote = /^(\s*)((?:>\s?)+)/.exec(line);
+    if (quote) {
+      var qPrefix = quote[1] + quote[2];
+      replaceRange(ta, start, end, '\n' + qPrefix, start + 1 + qPrefix.length, start + 1 + qPrefix.length);
+      return true;
+    }
+
+    // 列表 / 任务清单：行首前缀（支持缩进）
+    var list = /^(\s*)([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?/.exec(line);
+    if (!list) return false;
+
+    var prefix = list[0];
+    var rest = fullLine.slice(prefix.length);
+    if (!rest.trim()) {
+      replaceRange(ta, lineStart, lineEnd, '', lineStart, lineStart);
+      return true;
+    }
+
+    var indent = list[1];
+    var marker = list[2];
+    var task = list[3];
+    var next;
+    if (task) next = indent + '- [ ] ';
+    else if (/^\d/.test(marker)) next = indent + (parseInt(marker, 10) + 1) + marker.slice(-1) + ' ';
+    else next = indent + marker + ' ';
+    replaceRange(ta, start, end, '\n' + next, start + 1 + next.length, start + 1 + next.length);
+    return true;
+  }
+
+  function enhanceMarkdownEditor(ta, options) {
+    options = options || {};
+    var statEls = {};
+    var statusBar = options.statusBar;
+
+    if (statusBar) {
+      $$('[data-stat]', statusBar).forEach(function (el) {
+        statEls[el.getAttribute('data-stat')] = el;
+      });
+    }
+
+    function setSaveState(text) {
+      if (statEls.save) statEls.save.textContent = text || '';
+    }
+
+    function updateStats() {
+      var value = ta.value;
+      var chars = value.replace(/\s+/g, '').length;
+      var pos = ta.selectionStart == null ? 0 : ta.selectionStart;
+      var before = value.slice(0, pos);
+      var line = before.split('\n').length;
+      var col = pos - before.lastIndexOf('\n');
+      if (statEls.chars) statEls.chars.textContent = chars + ' 字';
+      if (statEls.read) statEls.read.textContent = '约 ' + Math.max(1, Math.ceil(chars / 400)) + ' 分钟';
+      if (statEls.cursor) statEls.cursor.textContent = '行 ' + line + ':' + col;
+    }
+
+    buildFormatToolbar(options.toolbar, ta);
+
+    on(ta, 'input', updateStats);
+    on(ta, 'keyup', updateStats);
+    on(ta, 'click', updateStats);
+    on(ta, 'select', updateStats);
+    on(ta, 'focus', updateStats);
+
+    on(ta, 'keydown', function (event) {
+      if (event.isComposing || event.keyCode === 229) return;
+      var ctrl = event.ctrlKey || event.metaKey;
+      var key = String(event.key);
+
+      if (ctrl && !event.altKey) {
+        var lower = key.toLowerCase();
+        if (lower === 'b') { event.preventDefault(); wrapSelection(ta, '**', '**', '', true); return; }
+        if (lower === 'i') { event.preventDefault(); wrapSelection(ta, '*', '*', '', true); return; }
+        if (lower === 'e') { event.preventDefault(); wrapSelection(ta, '`', '`', '', true); return; }
+        if (lower === 'k') { event.preventDefault(); insertLink(ta); return; }
+      }
+
+      if (key === 'Tab') {
+        event.preventDefault();
+        handleTab(ta, event.shiftKey);
+        return;
+      }
+
+      if (key === 'Enter' && !event.shiftKey && !event.altKey && !ctrl) {
+        if (continueMarkdownLine(ta)) {
+          event.preventDefault();
+          return;
+        }
+      }
+
+      // 选中非空文本时，按成对符号直接包裹
+      var pairs = { '`': ['`', '`'], '*': ['*', '*'], '~': ['~', '~'], '[': ['[', ']'], '(': ['(', ')'], '"': ['"', '"'] };
+      if (!ctrl && !event.altKey && pairs[key] && ta.selectionEnd > ta.selectionStart) {
+        event.preventDefault();
+        wrapSelection(ta, pairs[key][0], pairs[key][1], '', false);
+      }
+    });
+
+    // 分屏同步滚动：只让编辑区驱动预览，rAF 锁避免两条滚动条互相拉扯
+    var syncLock = false;
+    var previewPane = options.previewPane;
+    if (previewPane) {
+      on(ta, 'scroll', function () {
+        if (syncLock) return;
+        if (options.syncEnabled && !options.syncEnabled()) return;
+        var max = ta.scrollHeight - ta.clientHeight;
+        var ratio = max > 0 ? ta.scrollTop / max : 0;
+        syncLock = true;
+        var pmax = Math.max(0, previewPane.scrollHeight - previewPane.clientHeight);
+        previewPane.scrollTop = ratio * pmax;
+        window.requestAnimationFrame(function () { syncLock = false; });
+      }, { passive: true });
+    }
+
+    updateStats();
+
+    return {
+      setSaveState: setSaveState,
+      refresh: updateStats
+    };
+  }
+
+  function setFocusMode(on) {
+    document.body.classList.toggle('focus-mode', !!on);
+    $$('[data-focus-toggle]').forEach(function (btn) {
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    if (on) {
+      var ta = state.view === 'about' ? els.aboutInput : els.editorInput;
+      if (ta && !ta.disabled) window.setTimeout(function () { ta.focus(); }, 40);
+    }
+  }
+
+  function initEditors() {
+    if (els.editorInput) {
+      state.editors.post = enhanceMarkdownEditor(els.editorInput, {
+        toolbar: $id('post-format-tools'),
+        statusBar: $id('post-statusbar'),
+        previewPane: els.preview ? els.preview.parentNode : null,
+        syncEnabled: function () {
+          return !!els.editorBody && els.editorBody.getAttribute('data-pane-mode') === 'split';
+        }
+      });
+    }
+    if (els.aboutInput) {
+      state.editors.about = enhanceMarkdownEditor(els.aboutInput, {
+        toolbar: $id('about-format-tools'),
+        statusBar: $id('about-statusbar'),
+        previewPane: els.aboutPreview ? els.aboutPreview.parentNode : null,
+        syncEnabled: function () { return !isMobile(); }
+      });
+    }
+    $$('[data-focus-toggle]').forEach(function (btn) {
+      on(btn, 'click', function () {
+        setFocusMode(!document.body.classList.contains('focus-mode'));
+      });
+    });
+    on($id('focus-exit'), 'click', function () { setFocusMode(false); });
+  }
+
+  /* ============================================================
      事件绑定
      ============================================================ */
 
   function bindBase() {
-    on(els.themeToggle, 'click', function () {
-      var current = document.documentElement.getAttribute('data-theme');
-      setTheme(current === 'dark' ? 'light' : 'dark');
-    });
+    bindThemeToggle();
+    syncThemeButtons();
 
     on(els.logoutBtn, 'click', function () {
       if (state.dirty || state.gallery.pending.length) {
@@ -2123,7 +2652,15 @@
     });
 
     document.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape') setSidebar(false);
+      if (event.key === 'Escape') {
+        // 弹窗自己处理 Esc，别在关闭弹窗的同时退出专注/侧栏
+        if (state.modal) return;
+        if (document.body.classList.contains('focus-mode')) {
+          setFocusMode(false);
+          return;
+        }
+        setSidebar(false);
+      }
       if ((event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() === 's') {
         if (els.appView.hidden) return;
         event.preventDefault();
@@ -2205,12 +2742,6 @@
       schedulePreview(140);
     });
     on(els.editorInput, 'paste', handlePaste);
-    on(els.editorInput, 'keydown', function (event) {
-      if (event.key === 'Tab') {
-        event.preventDefault();
-        insertAt(els.editorInput.selectionStart, els.editorInput.selectionEnd, '  ');
-      }
-    });
 
     on(els.savePostBtn, 'click', savePost);
     on(els.deletePostBtn, 'click', deletePost);
@@ -2283,6 +2814,7 @@
 
   function bindAbout() {
     on(els.aboutInput, 'input', function () {
+      if (state.editors.about) state.editors.about.setSaveState('未保存');
       window.clearTimeout(state.about.previewTimer);
       state.about.previewTimer = window.setTimeout(renderAboutPreview, 120);
     });
@@ -2302,6 +2834,7 @@
 
     bindBase();
     bindLogin();
+    initEditors();
     bindEditor();
     bindGallery();
     bindAbout();
