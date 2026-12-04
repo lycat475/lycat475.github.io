@@ -7,9 +7,11 @@
   'use strict';
 
   var hasOwn = Object.prototype.hasOwnProperty;
-  var IMAGE_RE = /\.(jpe?g|png|webp|gif|avif|svg|bmp)$/i;
+  // SVG 可携带脚本，写作台一律不接受上传 / 导入。
+  var IMAGE_RE = /\.(jpe?g|png|webp|gif|avif|bmp)$/i;
   var MD_RE = /\.(md|markdown|mdown|mkd)$/i;
   var TOKEN = '\u0000';
+  var MAX_RENDER_BYTES = 512 * 1024;
 
   /* ---------------- 基础工具 ---------------- */
 
@@ -70,6 +72,88 @@
     return escapeAttr(text).replace(/\n/g, ' ');
   }
 
+  /* 手写线性扫描 `![alt](src "title")` / `[label](href "title")`，
+     避免复杂正则在大输入上出现灾难性回溯。 */
+  function parseInlineTarget(text, start) {
+    var n = text.length;
+    var p = start;
+    while (p < n && /[ \t\n]/.test(text.charAt(p))) p++;
+    if (p >= n) return null;
+
+    var src;
+    if (text.charAt(p) === '<') {
+      var close = text.indexOf('>', p + 1);
+      if (close === -1) return null;
+      src = text.slice(p + 1, close);
+      if (src.indexOf('\n') !== -1) return null;
+      p = close + 1;
+    } else {
+      var q = p;
+      while (q < n && !/[)\s]/.test(text.charAt(q))) q++;
+      if (q === p) return null;
+      src = text.slice(p, q);
+      p = q;
+    }
+
+    var afterSrc = p;
+    while (p < n && /[ \t\n]/.test(text.charAt(p))) p++;
+    var title = '';
+    if (p > afterSrc && (text.charAt(p) === '"' || text.charAt(p) === "'")) {
+      var quote = text.charAt(p);
+      var titleEnd = text.indexOf(quote, p + 1);
+      if (titleEnd === -1) return null;
+      title = text.slice(p + 1, titleEnd);
+      if (title.indexOf('\n') !== -1) return null;
+      p = titleEnd + 1;
+      while (p < n && /[ \t\n]/.test(text.charAt(p))) p++;
+    } else {
+      p = afterSrc;
+      while (p < n && /[ \t\n]/.test(text.charAt(p))) p++;
+    }
+    if (text.charAt(p) !== ')') return null;
+    return { src: src, title: title, end: p + 1 };
+  }
+
+  function scanInlineSyntax(text, marker, handler) {
+    var out = '';
+    var i = 0;
+
+    while (i < text.length) {
+      var start = text.indexOf(marker, i);
+      if (start === -1) { out += text.slice(i); break; }
+
+      // 链接扫描时跳过图片标记（图片已在前一步替换成 token）。
+      if (marker === '[' && start > 0 && text.charAt(start - 1) === '!') {
+        out += text.slice(i, start + 1);
+        i = start + 1;
+        continue;
+      }
+
+      var labelStart = start + marker.length;
+      var labelEnd = text.indexOf(']', labelStart);
+      if (labelEnd === -1) { out += text.slice(i); break; }
+
+      if (text.charAt(labelEnd + 1) !== '(') {
+        out += text.slice(i, labelStart);
+        i = labelStart;
+        continue;
+      }
+
+      var target = parseInlineTarget(text, labelEnd + 2);
+      if (!target) {
+        out += text.slice(i, labelStart);
+        i = labelStart;
+        continue;
+      }
+
+      out += text.slice(i, start);
+      out += handler(text.slice(labelStart, labelEnd), target.src, target.title);
+      i = target.end;
+    }
+
+    return out;
+  }
+
   /* ============================================================
      行内解析
      ============================================================ */
@@ -99,28 +183,26 @@
       return token(escapeHtml(ch));
     });
 
-    // 3. 图片。
-    text = text.replace(/!\[([^\]]*)\]\(\s*(?:<([^>]*)>|([^)\s]+))(?:\s+["']([^"']*)["'])?\s*\)/g,
-      function (_, alt, angleSrc, plainSrc, title) {
-        return token(renderImage(angleSrc || plainSrc || '', alt, title, state));
-      });
+    // 3. 图片（线性扫描，避免灾难性回溯）。
+    text = scanInlineSyntax(text, '![', function (alt, src, title) {
+      return token(renderImage(src, alt, title, state));
+    });
 
     // 4. 脚注引用。
     text = text.replace(/\[\^([^\]\s]+)\]/g, function (_, id) {
       return token(renderFootnoteRef(id, state));
     });
 
-    // 5. 链接。
-    text = text.replace(/\[([^\]]*)\]\(\s*(?:<([^>]*)>|([^)\s]+))(?:\s+["']([^"']*)["'])?\s*\)/g,
-      function (_, label, angleHref, plainHref, title) {
-        var href = sanitizeUrl(angleHref || plainHref || '', 'link');
-        if (!href) return token(escapeHtml(label));
-        var ext = /^(?:https?:)?\/\//i.test(href);
-        return token('<a href="' + attrValue(href) + '"' +
-          (title ? ' title="' + attrValue(title) + '"' : '') +
-          (ext ? ' target="_blank" rel="noopener"' : '') + '>' +
-          renderInline(label, state) + '</a>');
-      });
+    // 5. 链接（线性扫描，避免灾难性回溯）。
+    text = scanInlineSyntax(text, '[', function (label, href, title) {
+      var safe = sanitizeUrl(href, 'link');
+      if (!safe) return token(escapeHtml(label));
+      var ext = /^(?:https?:)?\/\//i.test(safe);
+      return token('<a href="' + attrValue(safe) + '"' +
+        (title ? ' title="' + attrValue(title) + '"' : '') +
+        (ext ? ' target="_blank" rel="noopener"' : '') + '>' +
+        renderInline(label, state) + '</a>');
+    });
 
     // 6. 自动链接。
     text = text.replace(/<((?:https?:\/\/|mailto:)[^>\s]+)>/gi, function (_, href) {
@@ -603,6 +685,12 @@
     options = options || {};
     var source = normalizeNewlines(markdown);
 
+    if (source.length > MAX_RENDER_BYTES) {
+      // 超限时不再跑 Markdown 解析，直接降级成纯文本（已转义），避免正则回溯卡死页面。
+      return '<p class="sidebar-empty">内容超过 512 KB，已降级为纯文本预览。请缩小文件或分段编辑。</p>' +
+        '<pre class="md-plain">' + escapeHtml(source.slice(0, MAX_RENDER_BYTES)) + '</pre>';
+    }
+
     // 容许直接传入带 front matter 的整篇文稿，预览只渲染正文。
     if (/^---[ \t]*\n[\s\S]*?\n---[ \t]*(?:\n|$)/.test(source)) {
       source = parseFrontMatter(source).body;
@@ -833,18 +921,8 @@
     if (value === null) return 'null';
     if (typeof value === 'boolean') return value ? 'true' : 'false';
     if (typeof value === 'number' && isFinite(value)) return String(value);
-    var s = String(value == null ? '' : value);
-    if (s === '') return '""';
-    if (/^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.test(s)) {
-      return s;
-    }
-    var needsQuote = /^(?:true|false|null|~|yes|no|on|off)$/i.test(s) ||
-      /^-?\d+(?:\.\d+)?$/.test(s) ||
-      /^[\s\-?:,\[\]{}#&*!|>'"%@`]/.test(s) ||
-      /:\s| #|\n|\r/.test(s) ||
-      /\s$/.test(s) ||
-      /^\s/.test(s);
-    return needsQuote ? JSON.stringify(s) : s;
+    // 字符串一律用 JSON 安全引用：含 ] , : # 等字符时也不会破坏 YAML。
+    return JSON.stringify(String(value == null ? '' : value));
   }
 
   function yamlKey(key) {
@@ -974,6 +1052,8 @@
 
   function safeImageName(name) {
     var base = baseName(name);
+    // 旧草稿里可能残留 .svg，强制改成 .png 名称，绝不再写回 SVG。
+    if (/\.svg$/i.test(base)) base = base.replace(/\.svg$/i, '.png');
     if (!IMAGE_RE.test(base)) base += '.png';
     var dot = base.lastIndexOf('.');
     var stem = dot === -1 ? base : base.slice(0, dot);

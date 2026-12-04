@@ -203,6 +203,17 @@ code, kbd, samp { font-family: var(--mono); }
   color: var(--accent); font-size: .76rem; line-height: 1.65;
 }
 
+.session-check { white-space: normal; align-items: flex-start; line-height: 1.6; }
+.session-check input { margin-top: 2px; flex: 0 0 auto; }
+.legacy-banner {
+  margin: 0 0 1rem; padding: .7rem .8rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--rule));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.legacy-text { margin: 0 0 .6rem; color: var(--ink-soft); font-size: .76rem; line-height: 1.7; }
+.legacy-actions { display: flex; flex-wrap: wrap; gap: .45rem; }
+
 .login-guide {
   margin: 1.55rem 0 0; padding: 1.15rem 0 0 1.25rem;
   border-top: 1px solid var(--rule-soft);
@@ -297,6 +308,17 @@ code, kbd, samp { font-family: var(--mono); }
 
 .view-site { width: auto; padding: 0 .55rem; font-size: .72rem; letter-spacing: .04em; }
 .logout-btn { min-height: 32px; padding: .26rem .6rem; font-size: .7rem; }
+
+.scope-warning {
+  position: fixed; left: 14px; bottom: 14px; z-index: 130;
+  max-width: min(540px, calc(100vw - 28px));
+  padding: .65rem .8rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--rule));
+  border-radius: var(--radius);
+  background: var(--paper);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .14);
+  color: var(--accent); font-size: .76rem; line-height: 1.65;
+}
 
 #workspace { height: calc(100vh - var(--topbar-h)); height: calc(100dvh - var(--topbar-h)); overflow: hidden; }
 .view { height: 100%; }
@@ -403,6 +425,12 @@ code, kbd, samp { font-family: var(--mono); }
 .sidebar-empty {
   margin: 0; padding: 1rem;
   color: var(--ink-soft); font-size: .74rem; line-height: 1.75;
+}
+.md-plain {
+  margin: 0; padding: 0 1rem 1rem;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+  font-family: var(--mono); font-size: .72rem; line-height: 1.7;
+  color: var(--ink-soft);
 }
 
 .editor-area { display: flex; flex-direction: column; min-width: 0; min-height: 0; }

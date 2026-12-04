@@ -6,19 +6,7 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="color-scheme" content="light dark">
   <title>写作台 · lycat475</title>
-  <script>
-    // 首屏前应用已保存主题，避免闪白；未手动选择时跟随系统。
-    (function () {
-      try {
-        var t = localStorage.getItem('theme');
-        if (t === 'dark' || t === 'light') {
-          document.documentElement.setAttribute('data-theme', t);
-        } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-          document.documentElement.setAttribute('data-theme', 'dark');
-        }
-      } catch (e) {}
-    })();
-  </script>
+  <script src="/js/theme-init.js?v=1"></script>
   <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
   <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
   <link rel="stylesheet" href="./admin.css?v=1">
@@ -33,6 +21,14 @@
       <h1 id="login-title" class="login-title">写作台</h1>
       <p class="login-sub">用一枚 GitHub Token 连接仓库，直接读写 <code>lycat475/lycat475.github.io</code>。</p>
 
+      <div id="legacy-banner" class="legacy-banner" role="status" hidden>
+        <p class="legacy-text">检测到旧后台遗留凭据（Sveltia CMS）。出于安全考虑不会自动登录，请明确选择如何处理。</p>
+        <div class="legacy-actions">
+          <button id="legacy-migrate" class="btn btn-small btn-primary" type="button">迁移登录</button>
+          <button id="legacy-clear" class="btn btn-small" type="button">立即清除</button>
+        </div>
+      </div>
+
       <form id="login-form" class="login-form" novalidate>
         <label class="field-label" for="token-input">GitHub Fine-grained PAT</label>
         <div class="token-field">
@@ -41,6 +37,9 @@
                  spellcheck="false" required>
           <button id="token-toggle" class="token-toggle" type="button" aria-label="显示或隐藏 Token">显示</button>
         </div>
+        <label class="check-field session-check" for="remember-session">
+          <input id="remember-session" type="checkbox"> 仅本次会话记住（关闭标签页即清除）
+        </label>
         <button id="login-submit" class="btn btn-primary login-submit" type="submit">进入写作台</button>
         <p id="login-error" class="login-error" role="alert" hidden></p>
       </form>
@@ -75,7 +74,7 @@
       </nav>
 
       <div class="topbar-right">
-        <a id="deploy-pill" class="deploy-pill" href="#" target="_blank" rel="noopener" hidden>
+        <a id="deploy-pill" class="deploy-pill" href="#" target="_blank" rel="noopener noreferrer" hidden>
           <span class="deploy-dot" aria-hidden="true"></span>
           <span class="deploy-text">部署状态</span>
         </a>
@@ -84,6 +83,8 @@
         <button id="logout-btn" class="btn btn-ghost logout-btn" type="button">退出</button>
       </div>
     </header>
+
+    <div id="scope-warning" class="scope-warning" role="alert" hidden></div>
 
     <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
 
@@ -151,7 +152,7 @@
               <button id="clean-escapes-btn" class="btn btn-small" type="button">清理粘贴转义</button>
               <span class="tools-spacer"></span>
               <button id="delete-post-btn" class="btn btn-small btn-danger" type="button" disabled>删除文章</button>
-              <input id="post-image-input" type="file" accept="image/*" multiple hidden>
+              <input id="post-image-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp" multiple hidden>
             </div>
             <div id="attachment-bar" class="attachment-bar" aria-label="文章附件" hidden></div>
 
@@ -179,7 +180,7 @@
             <div class="gallery-actions">
               <button id="gallery-publish-btn" class="btn btn-small" type="button" disabled>发布相册变更</button>
               <button id="gallery-upload-btn" class="btn btn-primary btn-small" type="button">＋ 上传照片</button>
-              <input id="gallery-file-input" type="file" accept="image/*" multiple hidden>
+              <input id="gallery-file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp" multiple hidden>
             </div>
           </div>
           <div id="gallery-grid" class="gallery-grid" aria-live="polite">

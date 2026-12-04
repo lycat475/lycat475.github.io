@@ -11,9 +11,10 @@
   var BRANCH = 'main';
   var API_ROOT = 'https://api.github.com';
   var TOKEN_KEY = 'lycat_admin_token';
-  var LEGACY_KEY = 'sveltia-cms.user';
+  var LEGACY_KEYS = ['sveltia-cms.user', 'decap-cms-user', 'netlify-cms-user'];
 
-  var IMAGE_RE = /\.(jpe?g|png|webp|gif|avif|svg|bmp)$/i;
+  // 出于安全考虑不再支持 SVG 上传（SVG 可携带脚本）。
+  var IMAGE_RE = /\.(jpe?g|png|webp|gif|avif|bmp)$/i;
   var blobCache = Object.create(null);
 
   /* ---------------- 基础工具 ---------------- */
@@ -43,7 +44,6 @@
       case 'webp': return 'image/webp';
       case 'gif': return 'image/gif';
       case 'avif': return 'image/avif';
-      case 'svg': return 'image/svg+xml';
       case 'bmp': return 'image/bmp';
       default: return 'application/octet-stream';
     }
@@ -113,29 +113,68 @@
     return null;
   }
 
+  function storageGet(store, key) {
+    try { return store ? store.getItem(key) : null; } catch (e) { return null; }
+  }
+
+  function storageRemove(store, key) {
+    try { if (store) store.removeItem(key); } catch (e) {}
+  }
+
   function getToken() {
-    try {
-      var own = global.localStorage.getItem(TOKEN_KEY);
-      if (own && own.trim()) return own.trim();
-      var legacy = global.localStorage.getItem(LEGACY_KEY);
-      var inherited = tokenFromLegacy(legacy);
-      if (inherited) return inherited;
-    } catch (e) {}
+    // 会话优先：勾选「仅本次会话」时只写 sessionStorage。
+    var session = storageGet(global.sessionStorage, TOKEN_KEY);
+    if (session && session.trim()) return session.trim();
+    var own = storageGet(global.localStorage, TOKEN_KEY);
+    if (own && own.trim()) return own.trim();
     return null;
   }
 
-  function setToken(token) {
+  // 旧 CMS 凭据只用于「明确迁移」，绝不被 getToken() 静默继承。
+  function getLegacyToken() {
+    for (var i = 0; i < LEGACY_KEYS.length; i++) {
+      var raw = storageGet(global.localStorage, LEGACY_KEYS[i]) ||
+        storageGet(global.sessionStorage, LEGACY_KEYS[i]);
+      var inherited = tokenFromLegacy(raw);
+      if (inherited) return inherited;
+    }
+    return null;
+  }
+
+  function setToken(token, sessionOnly) {
     var t = String(token == null ? '' : token).trim();
     if (!t) throw new Error('Token 不能为空');
-    global.localStorage.setItem(TOKEN_KEY, t);
+    try {
+      if (sessionOnly) {
+        global.sessionStorage.setItem(TOKEN_KEY, t);
+        global.localStorage.removeItem(TOKEN_KEY);
+      } else {
+        global.localStorage.setItem(TOKEN_KEY, t);
+        global.sessionStorage.removeItem(TOKEN_KEY);
+      }
+    } catch (e) {
+      // sessionStorage 不可用时退回 localStorage，保证仍能登录。
+      global.localStorage.setItem(TOKEN_KEY, t);
+    }
     return t;
   }
 
+  function clearLegacy() {
+    LEGACY_KEYS.forEach(function (key) {
+      storageRemove(global.localStorage, key);
+      storageRemove(global.sessionStorage, key);
+    });
+  }
+
   function clearToken() {
-    try {
-      global.localStorage.removeItem(TOKEN_KEY);
-      global.localStorage.removeItem(LEGACY_KEY);
-    } catch (e) {}
+    storageRemove(global.localStorage, TOKEN_KEY);
+    storageRemove(global.sessionStorage, TOKEN_KEY);
+    clearLegacy();
+  }
+
+  function looksLikeGithubToken(token) {
+    // 温和校验：只认 GitHub 常见前缀，合法新前缀也放行其余前缀的尝试。
+    return /^(github_pat_|ghp_|gho_|ghu_|ghs_|ghr_)/i.test(String(token || '').trim());
   }
 
   /* ---------------- HTTP ---------------- */
@@ -165,7 +204,8 @@
     }
 
     return global.fetch(API_ROOT + path, init).then(function (res) {
-      if (res.status === 204) return null;
+      var scopes = (res.headers && res.headers.get('X-OAuth-Scopes')) || '';
+      if (res.status === 204) return options.withHeaders ? { data: null, scopes: scopes } : null;
       return res.text().then(function (text) {
         var data = null;
         if (text) {
@@ -177,8 +217,19 @@
           err.data = data;
           throw err;
         }
-        return data;
+        return options.withHeaders ? { data: data, scopes: scopes } : data;
       });
+    });
+  }
+
+  function parseScopes(header) {
+    return String(header || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+  }
+
+  function broadScopes(scopes) {
+    return (scopes || []).filter(function (scope) {
+      return scope === 'repo' || scope === 'delete_repo' || scope === 'workflow' ||
+        scope.indexOf('admin:') === 0;
     });
   }
 
@@ -189,11 +240,13 @@
     if (!t) return Promise.reject(new Error('缺少 GitHub Token'));
 
     return Promise.all([
-      request('/user', { token: t }),
+      request('/user', { token: t, withHeaders: true }),
       request(repoPath(''), { token: t })
     ]).then(function (results) {
-      var user = results[0];
+      var userResult = results[0] || {};
+      var user = userResult.data || userResult;
       var repo = results[1];
+      var scopes = parseScopes(userResult.scopes);
       var canWrite = !!(repo && repo.permissions && repo.permissions.push);
       if (!canWrite) {
         var err = new Error('这个 Token 对 ' + OWNER + '/' + REPO + ' 没有写入权限');
@@ -206,7 +259,9 @@
         user: user,
         repo: repo,
         login: user && user.login,
-        canWrite: true
+        canWrite: true,
+        scopes: scopes,
+        broadScopes: broadScopes(scopes)
       };
     });
   }
@@ -511,6 +566,28 @@
     });
   }
 
+  // 只允许写作台真实会写入的三类路径，避免被 XSS / 草稿污染后任意写仓库。
+  function assertSafeRepoPath(path) {
+    var p = String(path == null ? '' : path);
+    if (!p) throw new Error('文件路径不能为空');
+    if (p.indexOf('\0') !== -1) throw new Error('文件路径包含非法字符');
+    if (p.indexOf('\\') !== -1) throw new Error('文件路径不能包含反斜杠');
+    if (p.charAt(0) === '/') throw new Error('文件路径不能以 / 开头');
+    if (/\.svg$/i.test(p)) throw new Error('出于安全考虑不支持上传 SVG，请转为 PNG/WebP/JPG');
+
+    var segments = p.split('/');
+    for (var i = 0; i < segments.length; i++) {
+      if (segments[i] === '' || segments[i] === '.' || segments[i] === '..') {
+        throw new Error('文件路径包含非法路径段');
+      }
+    }
+
+    if (/^content\/posts\/[A-Za-z0-9\u4e00-\u9fa5._-]+\/.+$/.test(p)) return p;
+    if (/^content\/gallery\/[^/]+$/.test(p)) return p;
+    if (p === 'content/about/index.md') return p;
+    throw new Error('拒绝提交白名单之外的路径：' + p);
+  }
+
   function commitFiles(options) {
     options = options || {};
     var message = options.message || 'content: update via writing desk';
@@ -521,10 +598,13 @@
     try {
       upserts = (options.upserts || []).filter(Boolean).map(function (file) {
         if (!file || !file.path) throw new Error('upsert 缺少 path');
+        assertSafeRepoPath(file.path);
         return file;
       });
       deletes = (options.deletes || []).filter(Boolean).map(function (item) {
-        return typeof item === 'string' ? item : (item && item.path);
+        var p = typeof item === 'string' ? item : (item && item.path);
+        if (p) assertSafeRepoPath(p);
+        return p;
       }).filter(Boolean);
     } catch (err) {
       return Promise.reject(err);
@@ -613,8 +693,12 @@
     apiRoot: API_ROOT,
 
     getToken: getToken,
+    getLegacyToken: getLegacyToken,
     setToken: setToken,
     clearToken: clearToken,
+    clearLegacy: clearLegacy,
+    looksLikeGithubToken: looksLikeGithubToken,
+    assertSafeRepoPath: assertSafeRepoPath,
 
     verifyAuth: verifyAuth,
     getBranchHead: getBranchHead,

@@ -3,10 +3,20 @@
        本地资源额外包一层灯箱链接：href 指原图，data-pswp-* 给 PhotoSwipe，
        无 JS 时点击也能直接打开原图。外链 / 无尺寸的图保持裸 <img>。 */ -}}
 {{- $dest := .Destination -}}
+{{- $lowerDest := lower $dest -}}
+{{- $hasScheme := gt (len (findRE `^[A-Za-z][A-Za-z0-9+.-]*:` $dest 1)) 0 -}}
+{{- $safeDest := false -}}
+{{- if and (ne $dest "") (or (hasPrefix $lowerDest "https://") (hasPrefix $lowerDest "http://")) -}}
+  {{- $safeDest = true -}}
+{{- else if not $hasScheme -}}
+  {{- if not (hasPrefix $dest "//") -}}{{- $safeDest = true -}}{{- end -}}
+{{- end -}}
 {{- $res := .Page.Resources.GetMatch $dest -}}
 {{- if not $res -}}{{- $res = .Page.Resources.GetMatch (strings.TrimPrefix "./" $dest) -}}{{- end -}}
 {{- if $res -}}
 <a class="prose-img-link" data-no-swup href="{{ $res.RelPermalink }}" data-pswp-width="{{ $res.Width }}" data-pswp-height="{{ $res.Height }}"><img src="{{ $res.RelPermalink }}" alt="{{ .Text }}"{{ with .Title }} title="{{ . }}"{{ end }} width="{{ $res.Width }}" height="{{ $res.Height }}" loading="lazy" decoding="async"></a>
+{{- else if $safeDest -}}
+<img src="{{ $dest }}" alt="{{ .Text }}"{{ with .Title }} title="{{ . }}"{{ end }} loading="lazy" decoding="async">
 {{- else -}}
-<img src="{{ .Destination | safeURL }}" alt="{{ .Text }}"{{ with .Title }} title="{{ . }}"{{ end }} loading="lazy" decoding="async">
+<span class="md-img-missing">[{{ .Text }}]</span>
 {{- end -}}
