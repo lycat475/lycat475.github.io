@@ -6,7 +6,7 @@
     {{ with .Description }}<p class="post-lede">{{ . }}</p>{{ end }}
     {{ if not .Date.IsZero }}
     <p class="meta">
-      {{ .Date.Format "2006.01.02" }}
+      <time datetime="{{ .Date.Format "2006-01-02" }}">{{ .Date.Format "2006.01.02" }}</time>
       {{ with .Params.tags }} · {{ delimit . " / " }}{{ end }}
       <span class="meta-sep">/</span> {{ $chars }} 字
     </p>
@@ -16,7 +16,7 @@
     {{ .Content }}
   </div>
   {{ with .Params.github }}
-  <p class="page-cta"><a class="btn" href="{{ . }}" rel="me" target="_blank">GitHub ↗</a></p>
+  <p class="page-cta"><a class="btn" href="{{ . }}" rel="me noopener" target="_blank">GitHub ↗</a></p>
   {{ end }}
   {{ if eq .Section "posts" }}{{ partial "sign.html" . }}{{ end }}
 </article>

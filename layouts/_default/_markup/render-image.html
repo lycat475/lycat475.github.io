@@ -1,0 +1,10 @@
+{{- /* 文章内图片：能找到页面 bundle 资源时补全宽高，避免加载时跳动。
+       不转格式、不改 URL、不改作者写的 alt / title。 */ -}}
+{{- $dest := .Destination -}}
+{{- $res := .Page.Resources.GetMatch $dest -}}
+{{- if not $res -}}{{- $res = .Page.Resources.GetMatch (strings.TrimPrefix "./" $dest) -}}{{- end -}}
+{{- if $res -}}
+<img src="{{ $res.RelPermalink }}" alt="{{ .Text }}"{{ with .Title }} title="{{ . }}"{{ end }} width="{{ $res.Width }}" height="{{ $res.Height }}" loading="lazy" decoding="async">
+{{- else -}}
+<img src="{{ .Destination | safeURL }}" alt="{{ .Text }}"{{ with .Title }} title="{{ . }}"{{ end }} loading="lazy" decoding="async">
+{{- end -}}

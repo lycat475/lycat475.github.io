@@ -1,0 +1,14 @@
+{{- $r := resources.Get "img/masthead.webp" -}}
+{{- if $r -}}
+  {{- $srcset := slice -}}
+  {{- $fallback := $r -}}
+  {{- range slice 800 1200 1600 -}}
+    {{- if le . $r.Width -}}
+      {{- $img := $r.Resize (printf "%dx webp q80" .) -}}
+      {{- $srcset = $srcset | append (printf "%s %dw" $img.RelPermalink $img.Width) -}}
+      {{- $fallback = $img -}}
+    {{- end -}}
+  {{- end -}}
+  {{- return (dict "src" $fallback.RelPermalink "srcset" (delimit $srcset ", ") "sizes" "100vw" "width" $fallback.Width "height" $fallback.Height) -}}
+{{- end -}}
+{{- return false -}}

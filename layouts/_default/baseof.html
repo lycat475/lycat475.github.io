@@ -24,14 +24,14 @@
         {{ $u := .URL | relURL }}
         <a href="{{ $u }}"{{ if eq $u $.RelPermalink }} aria-current="page"{{ end }}>{{ .Name }}</a>
       {{ end }}
-      <button class="theme-toggle" type="button" aria-label="切换亮色/暗色" title="切换亮色/暗色"></button>
+      <button class="theme-toggle" type="button" aria-label="切换到暗色" aria-pressed="false" title="切换亮色/暗色"></button>
     </nav>
   </header>
 
   <div id="swup" class="transition-main">
     {{ block "masthead" . }}{{ end }}
 
-    <main id="main" class="wrap"{{ if $wide }} data-wide="1"{{ end }}>
+    <main id="main" class="wrap" tabindex="-1"{{ if $wide }} data-wide="1"{{ end }}>
       {{ block "main" . }}{{ end }}
     </main>
   </div>
@@ -44,11 +44,11 @@
     </span>
   </footer>
 
-  <script src="{{ "vendor/swup/swup.umd.js" | relURL }}" defer></script>
-  <script src="{{ "vendor/swup/preload-umd.js" | relURL }}" defer></script>
-  <script src="{{ "vendor/swup/scroll-umd.js" | relURL }}" defer></script>
-  <script src="{{ "vendor/swup/progress-umd.js" | relURL }}" defer></script>
-  <script src="{{ "js/site.js" | relURL }}" defer></script>
+  <script src="{{ printf "%s?v=%s" ("vendor/swup/swup.umd.js" | relURL) (partial "asset-v.html" "vendor/swup/swup.umd.js") }}" defer></script>
+  <script src="{{ printf "%s?v=%s" ("vendor/swup/preload-umd.js" | relURL) (partial "asset-v.html" "vendor/swup/preload-umd.js") }}" defer></script>
+  <script src="{{ printf "%s?v=%s" ("vendor/swup/scroll-umd.js" | relURL) (partial "asset-v.html" "vendor/swup/scroll-umd.js") }}" defer></script>
+  <script src="{{ printf "%s?v=%s" ("vendor/swup/progress-umd.js" | relURL) (partial "asset-v.html" "vendor/swup/progress-umd.js") }}" defer></script>
+  <script src="{{ printf "%s?v=%s" ("js/site.js" | relURL) (partial "asset-v.html" "js/site.js") }}" defer></script>
 </body>
 {{ end }}
 </html>

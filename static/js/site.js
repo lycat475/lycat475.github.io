@@ -21,9 +21,19 @@
   function motion(flag) { return !!MOTION[flag] && !reduce; }
 
   /* ---------- 主题切换：从按钮扩散的圆形揭示（View Transition） ---------- */
+  function syncThemeButton() {
+    var btn = document.querySelector('.theme-toggle');
+    if (!btn) return;
+    var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
+    btn.setAttribute('aria-label', dark ? '切换到亮色' : '切换到暗色');
+    btn.setAttribute('title', dark ? '切换到亮色' : '切换到暗色');
+  }
+
   function applyTheme(next) {
     document.documentElement.setAttribute('data-theme', next);
     try { localStorage.setItem('theme', next); } catch (err) {}
+    syncThemeButton();
   }
 
   document.addEventListener('click', function (e) {
@@ -271,16 +281,33 @@
   }
 
   /* ---------- 同步 <head> 里的 meta（swup 只更新 title） ---------- */
+  function syncHeadNode(doc, selector, attr) {
+    var next = doc.querySelector(selector);
+    var cur = document.querySelector(selector);
+    if (next) {
+      if (!cur) {
+        cur = next.cloneNode(true);
+        document.head.appendChild(cur);
+      }
+      cur.setAttribute(attr, next.getAttribute(attr) || '');
+    } else if (cur && cur.parentNode) {
+      cur.parentNode.removeChild(cur);
+    }
+  }
+
   function syncHead(visit) {
     try {
       var doc = visit && visit.to && visit.to.document;
       if (!doc) return;
       [['meta[name="description"]', 'content'],
        ['meta[property="og:title"]', 'content'],
-       ['meta[property="og:description"]', 'content']].forEach(function (pair) {
-        var next = doc.querySelector(pair[0]);
-        var cur = document.querySelector(pair[0]);
-        if (next && cur) cur.setAttribute(pair[1], next.getAttribute(pair[1]) || '');
+       ['meta[property="og:description"]', 'content'],
+       ['link[rel="canonical"]', 'href'],
+       ['meta[property="og:url"]', 'content'],
+       ['meta[property="og:type"]', 'content'],
+       ['meta[property="og:image"]', 'content'],
+       ['meta[property="article:published_time"]', 'content']].forEach(function (pair) {
+        syncHeadNode(doc, pair[0], pair[1]);
       });
     } catch (e) { /* 失败不影响导航 */ }
   }
@@ -309,6 +336,7 @@
   document.addEventListener('swup:content:replace', syncBodyClass);
 
   function enhance() {
+    syncThemeButton();
     syncBodyClass();
     addCopyButtons();
     initLightbox();
@@ -348,6 +376,8 @@
     swup.hooks.on('page:view', function (visit) {
       syncHead(visit);
       enhance();
+      var main = document.getElementById('main');
+      if (main) main.focus({ preventScroll: true });
       // 滚动恢复可能发生在 page:view 之后，下一帧再对齐一次
       requestAnimationFrame(onScroll);
     });

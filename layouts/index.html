@@ -4,25 +4,23 @@
 {{ with $gallery }}{{ $imgs = .Resources.ByType "image" }}{{ end }}
 {{ $posts := where site.RegularPages "Section" "posts" }}
 
-{{ with resources.Get "img/masthead.webp" }}
-  {{ $large := .Resize "2000x webp q80" }}
-  {{ $small := .Resize "1000x webp q76" }}
+{{ with partial "masthead-image.html" . }}
   <section class="masthead">
     <div class="masthead-media">
       <img
-        src="{{ $large.RelPermalink }}"
-        srcset="{{ $small.RelPermalink }} 1000w, {{ $large.RelPermalink }} 2000w"
-        sizes="100vw"
+        src="{{ .src }}"
+        srcset="{{ .srcset }}"
+        sizes="{{ .sizes }}"
         alt=""
-        width="{{ $large.Width }}" height="{{ $large.Height }}"
+        width="{{ .width }}" height="{{ .height }}"
         fetchpriority="high" decoding="async">
       <img
         class="masthead-blur"
-        src="{{ $large.RelPermalink }}"
-        srcset="{{ $small.RelPermalink }} 1000w, {{ $large.RelPermalink }} 2000w"
-        sizes="100vw"
+        src="{{ .src }}"
+        srcset="{{ .srcset }}"
+        sizes="{{ .sizes }}"
         alt="" aria-hidden="true"
-        width="{{ $large.Width }}" height="{{ $large.Height }}"
+        width="{{ .width }}" height="{{ .height }}"
         decoding="async">
     </div>
     <div class="masthead-text">

@@ -38,7 +38,6 @@
 
   --page: 40rem;    /* 文字页 */
   --wide: 62rem;    /* 首页 / 相册 */
-  --measure: 34rem; /* 正文行长 */
   --gutter: 1.35rem;
 }
 
@@ -64,6 +63,8 @@ body {
 
 a { color: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 1px; }
+/* swup 换页后焦点移到 #main（tabindex="-1"），鼠标用户不该看到一圈外框 */
+#main:focus { outline: none; }
 
 .skip { position: absolute; left: -9999px; }
 .skip:focus { left: 1rem; top: 1rem; background: var(--paper); padding: .5rem 1rem; z-index: 1000; }
@@ -82,6 +83,9 @@ html { scroll-padding-top: calc(var(--head-h, 5rem) + .9rem); }
   display: flex; align-items: baseline; justify-content: space-between; gap: 1rem;
   border-bottom: 1px solid var(--rule);
 }
+/* 没有 JS 或用户开启了「减少动效」时不会生成毛玻璃条，
+   吸附页头必须自带不透明纸底，否则正文会从页头下透出来。 */
+html:not(.js-motion) .site-head { background: var(--paper); }
 /* 毛玻璃是一条独立的满幅固定条（高度由 JS 量），
    这样在满幅大图上不会有「一条窄卡片」的硬边 */
 .head-glass {
@@ -314,9 +318,6 @@ html { scroll-padding-top: calc(var(--head-h, 5rem) + .9rem); }
 .plate:hover figcaption { color: var(--accent); }
 
 .gallery { padding-bottom: 4.5rem; }
-.plates-home { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.plates-home .plate figcaption { display: none; }
-.plates-home .plate img { aspect-ratio: 1 / 1; }
 
 .slot-empty { padding: 3rem 0 5rem; display: grid; justify-items: center; gap: 1rem; }
 .slot-empty .muted { font-family: var(--mono); font-size: .72rem; letter-spacing: .04em; }
@@ -361,6 +362,7 @@ html { scroll-padding-top: calc(var(--head-h, 5rem) + .9rem); }
 .prose a {
   color: var(--accent); text-decoration: underline;
   text-underline-offset: 3px; text-decoration-thickness: 1px;
+  overflow-wrap: anywhere;
 }
 .prose ul, .prose ol { padding-left: 1.35em; }
 .prose li + li { margin-top: .4em; }
@@ -451,7 +453,7 @@ html { scroll-padding-top: calc(var(--head-h, 5rem) + .9rem); }
 /* ---------- 404 / 按钮 / 准备中 ---------- */
 .notfound { padding: 6rem 0; display: grid; justify-items: center; gap: 1.3rem; text-align: center; }
 .notfound p { margin: 0; }
-.notfound .code { font-size: 4.6rem; line-height: 1; margin: 0; letter-spacing: .05em; }
+.notfound .code { font-size: 4.6rem; line-height: 1; margin: 0; letter-spacing: .05em; font-weight: inherit; }
 .notfound a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 
 .btn {
@@ -497,8 +499,8 @@ html { scroll-padding-top: calc(var(--head-h, 5rem) + .9rem); }
 @media (max-width: 620px) {
   body { font-size: 16.5px; }
   .index-row { grid-template-columns: 2rem 4.8rem 1fr; gap: .7rem; }
-  .plates, .plates-home { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem .8rem; }
-  .plates-home .plate img { aspect-ratio: 4 / 3; }
+  .plates { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem .8rem; }
+  .prose table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .site-nav { gap: 1rem; }
   .site-nav a { font-size: .8rem; letter-spacing: .1em; }
   .archive-row { grid-template-columns: 3.1rem 1fr; gap: .8rem; }
@@ -586,16 +588,6 @@ html { scroll-padding-top: calc(var(--head-h, 5rem) + .9rem); }
   .gallery { columns: 2; column-gap: .7rem; }
   .gallery .plate { margin-bottom: .7rem; }
   .gallery .plate figcaption { font-size: .6rem; }
-}
-
-/* 上下渐隐到纸色，避免硬边 */
-.photo-band::after {
-  content: "";
-  position: absolute; inset: 0;
-  background: linear-gradient(180deg,
-    var(--paper) 0%, rgba(0,0,0,0) 30%,
-    rgba(0,0,0,0) 62%, var(--paper) 100%);
-  pointer-events: none;
 }
 
 /* ---------- 首页：文章摘要 ---------- */
@@ -788,11 +780,22 @@ html.js-motion .post img.is-loading { opacity: 0; }
   from { clip-path: inset(0 0 108% 0); transform: translateY(.1em); }
   to   { clip-path: inset(0 0 -6% 0); transform: none; }
 }
-html.js-motion .page-head h1,
-html.js-motion .post-title {
+html.js-motion .page-head h1 {
   animation: title-mask .78s cubic-bezier(.22, 1, .36, 1) both;
 }
 @media (prefers-reduced-motion: reduce) {
-  html.js-motion .page-head h1,
-  html.js-motion .post-title { animation: none; }
+  html.js-motion .page-head h1 { animation: none; }
+}
+
+/* ---------- 打印：只留正文，去掉界面控件 ---------- */
+@media print {
+  html, body { background: #fff !important; color: #000 !important; }
+  .site-head, .head-glass, .site-foot,
+  .theme-toggle, .copy-btn, button, .read-progress,
+  .swup-progress-bar, .skip { display: none !important; }
+  .site-head { position: static !important; }
+  .wrap, .wide .wrap,
+  .wide .site-head, .wide .site-foot { width: auto; max-width: none; }
+  .prose a { color: #000 !important; }
+  .prose pre { background: #fff; border-color: #bbb; }
 }

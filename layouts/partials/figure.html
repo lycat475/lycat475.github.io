@@ -1,23 +1,44 @@
 {{ $r := .res }}
 {{ $n := .n }}
-{{ $sizes := default "(max-width: 720px) 46vw, 360px" .sizes }}
-{{ $w := default 1200 .width }}
-{{ $small := $r.Resize (printf "%dx webp q80" (div $w 2)) }}
-{{ $large := $r.Resize (printf "%dx webp q80" $w) }}
+{{ $sizes := default "(max-width: 620px) calc(50vw - 1.7rem), (max-width: 980px) calc(50vw - 1.85rem), 316px" .sizes }}
 {{ $lightbox := default false .lightbox }}
-{{ $xl := $large }}
-{{ if $lightbox }}{{ $xl = $r.Resize "2000x webp q82" }}{{ end }}
+
+{{/* 缩略图 4 档，全部 webp q75；只生成不超过原图宽度的档位，避免反向放大 */}}
+{{ $srcset := slice }}
+{{ $fallback := $r }}
+{{ range slice 400 600 800 1200 }}
+  {{ if le . $r.Width }}
+    {{ $img := $r.Resize (printf "%dx webp q75" .) }}
+    {{ $srcset = $srcset | append (printf "%s %dw" $img.RelPermalink $img.Width) }}
+    {{ $fallback = $img }}
+  {{ end }}
+{{ end }}
+{{/* 原图比最小档还窄时（当前相册没有），至少转一张原宽 WebP */}}
+{{ if not $srcset }}
+  {{ $img := $r.Resize (printf "%dx webp q75" $r.Width) }}
+  {{ $srcset = $srcset | append (printf "%s %dw" $img.RelPermalink $img.Width) }}
+  {{ $fallback = $img }}
+{{ end }}
+
+{{/* 灯箱大图用 Fit 限制在 2000×2000 内，竖图不再被放大；尺寸取处理后真实像素 */}}
+{{ $xl := $fallback }}
+{{ if $lightbox }}{{ $xl = $r.Fit "2000x2000 webp q82" }}{{ end }}
+{{ $pswpSrcset := $srcset }}
+{{ if ne $xl.RelPermalink $fallback.RelPermalink }}
+  {{ $pswpSrcset = $pswpSrcset | append (printf "%s %dw" $xl.RelPermalink $xl.Width) }}
+{{ end }}
 <figure class="plate">
   {{ if $lightbox }}<a class="plate-link" data-no-swup href="{{ $xl.RelPermalink }}"
      data-pswp-width="{{ $xl.Width }}" data-pswp-height="{{ $xl.Height }}"
-     data-pswp-srcset="{{ $large.RelPermalink }} {{ $large.Width }}w, {{ $xl.RelPermalink }} {{ $xl.Width }}w"
-     data-caption="{{ printf "%02d" (add $n 1) }}">{{ end }}
+     {{ printf "data-pswp-srcset=%q" (delimit $pswpSrcset ", ") | safeHTMLAttr }}
+     data-caption="{{ printf "%02d" (add $n 1) }}"
+     aria-label="查看第 {{ printf "%02d" (add $n 1) }} 张照片">{{ end }}
   <img
-    src="{{ $large.RelPermalink }}"
-    srcset="{{ $small.RelPermalink }} {{ div $w 2 }}w, {{ $large.RelPermalink }} {{ $w }}w"
+    src="{{ $fallback.RelPermalink }}"
+    srcset="{{ delimit $srcset ", " }}"
     sizes="{{ $sizes }}"
     alt=""
-    width="{{ $large.Width }}" height="{{ $large.Height }}"
+    width="{{ $fallback.Width }}" height="{{ $fallback.Height }}"
     loading="lazy" decoding="async">
   {{ if $lightbox }}</a>{{ end }}
   <figcaption>

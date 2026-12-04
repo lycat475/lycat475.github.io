@@ -2,6 +2,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ if .IsHome }}{{ site.Title }}{{ else }}{{ .Title }} · {{ site.Title }}{{ end }}</title>
 <meta name="description" content="{{ with .Description }}{{ . }}{{ else }}{{ site.Params.intro }}{{ end }}">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#faf5ec">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#14110f">
 {{/* Open Graph / Twitter 卡片：分享到微信、TG、X 时用的预览 */}}
 {{ $ogDesc := or .Description site.Params.intro }}
 {{ $ogTitle := cond .IsHome site.Title (printf "%s · %s" .Title site.Title) }}
@@ -26,13 +28,21 @@
 <meta name="twitter:description" content="{{ $ogDesc }}">
 <meta name="twitter:image" content="{{ $ogImage }}">
 <link rel="canonical" href="{{ .Permalink }}">
+{{ if .IsHome }}{{ with partial "masthead-image.html" . }}
+<link rel="preload" as="image" href="{{ .src }}" {{ printf "imagesrcset=%q" .srcset | safeHTMLAttr }} imagesizes="{{ .sizes }}" fetchpriority="high" type="image/webp">
+{{ end }}{{ end }}
 <script>
   // 首屏前应用已保存的主题，避免闪白；
   // 同时标记「允许动效」（减弱动效的用户不加，CSS 入场动画整组关闭）
   (function () {
     try {
       var t = localStorage.getItem('theme');
-      if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
+      if (t === 'dark' || t === 'light') {
+        document.documentElement.setAttribute('data-theme', t);
+      } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        // 没手动选过主题时跟随系统深色；不写 localStorage，保留「跟随系统」状态
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
       if (!window.matchMedia || !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         document.documentElement.classList.add('js-motion');
       }
@@ -49,8 +59,25 @@
 <link rel="alternate" type="application/rss+xml" href="{{ .Permalink }}" title="{{ site.Title }}">
 {{ end }}
 {{ if eq .Section "gallery" }}
-<link rel="stylesheet" href="{{ "vendor/photoswipe.css" | relURL }}">
+<link rel="stylesheet" href="{{ printf "%s?v=%s" ("vendor/photoswipe.css" | relURL) (partial "asset-v.html" "vendor/photoswipe.css") }}">
 {{ end }}
 {{/* chroma 在前、main 在后：main 的覆盖优先 */}}
 {{ $css := slice (resources.Get "css/chroma.css") (resources.Get "css/chroma-dark.css") (resources.Get "css/main.css") | resources.Concat "css/bundle.css" | minify | fingerprint }}
 <link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
+{{/* 结构化数据：字段全部取自页面 / 站点配置，不写额外文案 */}}
+{{ $about := site.GetPage "/about" }}
+{{ $sameAs := slice }}
+{{ with $about }}{{ with .Params.github }}{{ $sameAs = $sameAs | append . }}{{ end }}{{ end }}
+{{ if .IsHome }}
+{{ $person := dict "@context" "https://schema.org" "@type" "Person" "name" site.Params.author "url" site.Home.Permalink }}
+{{ with $sameAs }}{{ $person = merge $person (dict "sameAs" .) }}{{ end }}
+{{ $website := dict "@context" "https://schema.org" "@type" "WebSite" "name" site.Title "url" site.Home.Permalink "description" site.Params.intro "inLanguage" site.Language.Locale }}
+<script type="application/ld+json">{{ $website | jsonify | safeJS }}</script>
+<script type="application/ld+json">{{ $person | jsonify | safeJS }}</script>
+{{ else if and .IsPage (eq .Section "posts") }}
+{{ $post := dict "@context" "https://schema.org" "@type" "BlogPosting" "headline" .Title "url" .Permalink "mainEntityOfPage" (dict "@type" "WebPage" "@id" .Permalink) "author" (dict "@type" "Person" "name" (or .Params.author site.Params.author)) "image" $ogImage "inLanguage" site.Language.Locale }}
+{{ with .Description }}{{ $post = merge $post (dict "description" .) }}{{ end }}
+{{ if not .Date.IsZero }}{{ $post = merge $post (dict "datePublished" (.Date.Format "2006-01-02T15:04:05Z07:00")) }}{{ end }}
+{{ if not .Lastmod.IsZero }}{{ $post = merge $post (dict "dateModified" (.Lastmod.Format "2006-01-02T15:04:05Z07:00")) }}{{ end }}
+<script type="application/ld+json">{{ $post | jsonify | safeJS }}</script>
+{{ end }}
