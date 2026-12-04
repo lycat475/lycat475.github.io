@@ -4,14 +4,225 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title>编辑 · lycat475</title>
-  <style>
-    :root { color-scheme: light; }
-    body { margin: 0; background: #fcfbf8; }
-  </style>
+  <meta name="color-scheme" content="light dark">
+  <title>写作台 · lycat475</title>
+  <script>
+    // 首屏前应用已保存主题，避免闪白；未手动选择时跟随系统。
+    (function () {
+      try {
+        var t = localStorage.getItem('theme');
+        if (t === 'dark' || t === 'light') {
+          document.documentElement.setAttribute('data-theme', t);
+        } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="stylesheet" href="./admin.css?v=1">
 </head>
-<body>
-  <script src="./sveltia-cms.js?v=cfb83850"></script>
-  <script src="./import-md.js?v=1"></script>
+<body class="admin">
+
+  <!-- ========== 登录 ========== -->
+  <div id="login-view" class="login-view">
+    <main class="login-card" aria-labelledby="login-title">
+      <div class="login-mark" aria-hidden="true"><img src="/deer-sign.png" alt="" width="30" height="30"></div>
+      <p class="login-kicker">LYCAT475 · WRITING DESK</p>
+      <h1 id="login-title" class="login-title">写作台</h1>
+      <p class="login-sub">用一枚 GitHub Token 连接仓库，直接读写 <code>lycat475/lycat475.github.io</code>。</p>
+
+      <form id="login-form" class="login-form" novalidate>
+        <label class="field-label" for="token-input">GitHub Fine-grained PAT</label>
+        <div class="token-field">
+          <input id="token-input" class="token-input" type="password" name="token"
+                 placeholder="github_pat_…" autocomplete="off" autocapitalize="off"
+                 spellcheck="false" required>
+          <button id="token-toggle" class="token-toggle" type="button" aria-label="显示或隐藏 Token">显示</button>
+        </div>
+        <button id="login-submit" class="btn btn-primary login-submit" type="submit">进入写作台</button>
+        <p id="login-error" class="login-error" role="alert" hidden></p>
+      </form>
+
+      <ol class="login-guide">
+        <li>打开 GitHub → Settings → Developer settings → Fine-grained tokens。</li>
+        <li>Repository access 只选 <code>lycat475/lycat475.github.io</code>，把 <strong>Contents</strong> 设为 <strong>Read and write</strong>。</li>
+        <li>生成后粘贴到上方。Token 只保存在本机浏览器，不经过任何第三方服务器。</li>
+      </ol>
+
+      <a class="login-link" href="https://github.com/settings/personal-access-tokens/new"
+         target="_blank" rel="noopener">创建 Fine-grained Token →</a>
+      <p class="login-foot">本地保存 · 随时可退出清除</p>
+    </main>
+  </div>
+
+  <!-- ========== 工作台 ========== -->
+  <div id="app-view" hidden>
+    <header class="topbar">
+      <button id="sidebar-toggle" class="icon-btn" type="button"
+              aria-label="收起文章列表" aria-expanded="true" aria-controls="post-sidebar">☰</button>
+
+      <a class="brand" href="#posts" aria-label="lycat475 写作台">
+        <span class="brand-mark" aria-hidden="true"><img src="/deer-sign.png" alt="" width="22" height="22"></span>
+        <span class="brand-text">lycat475 <span class="brand-sub">写作台</span></span>
+      </a>
+
+      <nav class="tabs" aria-label="模块">
+        <button class="tab is-active" type="button" data-view="posts" aria-current="page">文章</button>
+        <button class="tab" type="button" data-view="gallery">相册</button>
+        <button class="tab" type="button" data-view="about">关于</button>
+      </nav>
+
+      <div class="topbar-right">
+        <a id="deploy-pill" class="deploy-pill" href="#" target="_blank" rel="noopener" hidden>
+          <span class="deploy-dot" aria-hidden="true"></span>
+          <span class="deploy-text">部署状态</span>
+        </a>
+        <button id="theme-toggle" class="icon-btn theme-btn" type="button" aria-label="切换亮暗主题">◐</button>
+        <a class="icon-btn view-site" href="/" target="_blank" rel="noopener" aria-label="查看博客">查看博客</a>
+        <button id="logout-btn" class="btn btn-ghost logout-btn" type="button">退出</button>
+      </div>
+    </header>
+
+    <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
+
+    <main id="workspace">
+      <!-- 文章 -->
+      <section id="view-posts" class="view is-active" aria-label="文章">
+        <div class="posts-layout">
+          <aside id="post-sidebar" class="post-sidebar" aria-label="文章列表">
+            <div class="sidebar-head">
+              <h2 class="sidebar-title">文章</h2>
+              <button id="new-post-btn" class="btn btn-primary btn-small" type="button">＋ 新文章</button>
+            </div>
+            <div class="sidebar-search">
+              <input id="post-search" type="search" placeholder="搜索标题或 slug" aria-label="搜索文章">
+            </div>
+            <div class="sidebar-filter" role="group" aria-label="筛选文章">
+              <button class="filter-btn is-active" type="button" data-filter="all">全部</button>
+              <button class="filter-btn" type="button" data-filter="published">已发布</button>
+              <button class="filter-btn" type="button" data-filter="draft">草稿</button>
+            </div>
+            <ul id="post-list" class="post-list">
+              <li class="sidebar-empty">登录后载入文章…</li>
+            </ul>
+          </aside>
+
+          <section class="editor-area" aria-label="编辑区">
+            <div class="editor-bar">
+              <div class="editor-meta">
+                <span id="post-slug" class="mono">未选择文章</span>
+                <span id="post-status" class="post-status"></span>
+              </div>
+              <div class="editor-actions">
+                <div class="pane-switch" role="group" aria-label="编辑与预览布局">
+                  <button class="pane-btn" type="button" data-pane="edit">编辑</button>
+                  <button class="pane-btn is-active" type="button" data-pane="split">分屏</button>
+                  <button class="pane-btn" type="button" data-pane="preview">预览</button>
+                </div>
+                <button id="save-post-btn" class="btn btn-primary btn-small" type="button">保存发布</button>
+              </div>
+            </div>
+
+            <div id="post-meta" class="post-meta" hidden>
+              <input id="field-title" class="meta-title" type="text" placeholder="文章标题" aria-label="文章标题">
+              <div class="meta-row">
+                <label class="meta-field"><span>日期</span>
+                  <input id="field-date" type="text" placeholder="2026-12-04 12:00:00+08:00" inputmode="numeric">
+                </label>
+                <label class="meta-field meta-desc"><span>简介</span>
+                  <input id="field-description" type="text" placeholder="一句话简介（可选）">
+                </label>
+                <label class="meta-field"><span>标签</span>
+                  <input id="field-tags" type="text" placeholder="以逗号分隔">
+                </label>
+                <label class="meta-field meta-slug"><span>目录</span>
+                  <input id="field-slug" type="text" placeholder="post-20261204-1530"
+                         autocomplete="off" autocapitalize="off" spellcheck="false">
+                </label>
+                <label class="check-field"><input id="field-draft" type="checkbox"> 草稿</label>
+              </div>
+            </div>
+
+            <div class="editor-tools" role="toolbar" aria-label="编辑工具">
+              <button id="insert-image-btn" class="btn btn-small" type="button">插入图片</button>
+              <button id="import-md-btn" class="btn btn-small" type="button">导入 .md / 文件夹</button>
+              <button id="clean-escapes-btn" class="btn btn-small" type="button">清理粘贴转义</button>
+              <span class="tools-spacer"></span>
+              <button id="delete-post-btn" class="btn btn-small btn-danger" type="button" disabled>删除文章</button>
+              <input id="post-image-input" type="file" accept="image/*" multiple hidden>
+            </div>
+            <div id="attachment-bar" class="attachment-bar" aria-label="文章附件" hidden></div>
+
+            <div id="editor-body" class="editor-body" data-pane-mode="split">
+              <div class="editor-pane">
+                <textarea id="editor-input" class="editor-input" spellcheck="false"
+                          placeholder="在这里写 Markdown…" aria-label="Markdown 编辑器"></textarea>
+              </div>
+              <div class="preview-pane">
+                <article id="preview" class="preview-prose" aria-label="预览"></article>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- 相册 -->
+      <section id="view-gallery" class="view" aria-label="相册" hidden>
+        <div class="gallery-view">
+          <div class="gallery-head">
+            <div>
+              <h2 class="gallery-title">相册</h2>
+              <p id="gallery-sub" class="gallery-sub">content/gallery · 登录后载入</p>
+            </div>
+            <div class="gallery-actions">
+              <button id="gallery-publish-btn" class="btn btn-small" type="button" disabled>发布相册变更</button>
+              <button id="gallery-upload-btn" class="btn btn-primary btn-small" type="button">＋ 上传照片</button>
+              <input id="gallery-file-input" type="file" accept="image/*" multiple hidden>
+            </div>
+          </div>
+          <div id="gallery-grid" class="gallery-grid" aria-live="polite">
+            <p class="sidebar-empty">登录后载入照片…</p>
+          </div>
+          <div id="gallery-drop" class="dropzone" hidden>
+            松开即可加入待上传队列
+          </div>
+        </div>
+      </section>
+
+      <!-- 关于 -->
+      <section id="view-about" class="view" aria-label="关于" hidden>
+        <div class="about-layout">
+          <div class="about-pane">
+            <div class="about-head">
+              <h2 class="gallery-title">关于</h2>
+              <button id="save-about-btn" class="btn btn-primary btn-small" type="button">保存</button>
+            </div>
+            <div class="about-meta">
+              <label class="meta-field"><span>标题</span>
+                <input id="about-title" type="text" placeholder="关于" autocomplete="off">
+              </label>
+              <label class="meta-field meta-desc"><span>GitHub</span>
+                <input id="about-github" type="text" placeholder="https://github.com/…" autocomplete="off" spellcheck="false">
+              </label>
+            </div>
+            <textarea id="about-input" class="editor-input about-input" spellcheck="false"
+                      placeholder="content/about/index.md …" aria-label="关于页面 Markdown"></textarea>
+          </div>
+          <div class="preview-pane about-preview-pane">
+            <article id="about-preview" class="preview-prose" aria-label="关于预览"></article>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <div id="modal-root" class="modal-root" hidden></div>
+
+  <script src="./github.js?v=1"></script>
+  <script src="./md.js?v=1"></script>
+  <script src="./app.js?v=1"></script>
 </body>
 </html>

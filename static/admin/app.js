@@ -1,0 +1,2159 @@
+/* ============================================================
+   lycat475 写作台 · 应用逻辑
+   零依赖；所有内容经 GitHub Contents/Trees API 原子提交。
+   ============================================================ */
+(function () {
+  'use strict';
+
+  var GH = window.LycatGH || null;
+  var MD = window.LycatMD || null;
+
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function $id(id) { return document.getElementById(id); }
+  function on(el, ev, fn, opts) { if (el) el.addEventListener(ev, fn, opts); }
+  function esc(text) { return MD ? MD.escapeHtml(text) : String(text == null ? '' : text); }
+
+  var DRAFT_PREFIX = 'lycat_admin_draft::';
+  var IMAGE_RE = /\.(jpe?g|png|webp|gif|avif|svg|bmp)$/i;
+
+  var state = {
+    view: 'posts',
+    initialized: false,
+
+    posts: [],
+    postsLoaded: false,
+    postsLoading: false,
+    postsPromise: null,
+    filter: 'all',
+    search: '',
+
+    current: null,
+    dirty: false,
+    saving: false,
+    deleting: false,
+    previewTimer: null,
+    draftTimer: null,
+
+    gallery: {
+      loaded: false,
+      loading: false,
+      processing: false,
+      publishing: false,
+      promise: null,
+      images: [],
+      index: null,
+      pending: [],
+      deleted: Object.create(null),
+      observer: null
+    },
+
+    about: {
+      loaded: false,
+      loading: false,
+      promise: null,
+      path: 'content/about/index.md',
+      meta: {},
+      body: '',
+      images: Object.create(null)
+    },
+
+    deploy: {
+      timer: null,
+      startedAt: 0,
+      busy: false,
+      promise: null,
+      last: null
+    },
+
+    modal: null,
+    toastTimer: null
+  };
+
+  var els = {};
+
+  function cacheElements() {
+    els.loginView = $id('login-view');
+    els.appView = $id('app-view');
+    els.loginForm = $id('login-form');
+    els.tokenInput = $id('token-input');
+    els.tokenToggle = $id('token-toggle');
+    els.loginSubmit = $id('login-submit');
+    els.loginError = $id('login-error');
+
+    els.toast = $id('toast');
+    els.modalRoot = $id('modal-root');
+    els.themeToggle = $id('theme-toggle');
+    els.logoutBtn = $id('logout-btn');
+    els.deployPill = $id('deploy-pill');
+
+    els.sidebarToggle = $id('sidebar-toggle');
+    els.sidebarBackdrop = $id('sidebar-backdrop');
+    els.newPostBtn = $id('new-post-btn');
+    els.postSearch = $id('post-search');
+    els.postList = $id('post-list');
+    els.postSlug = $id('post-slug');
+    els.postStatus = $id('post-status');
+
+    els.editorBody = $id('editor-body');
+    els.editorInput = $id('editor-input');
+    els.preview = $id('preview');
+    els.postMeta = $id('post-meta');
+    els.fieldTitle = $id('field-title');
+    els.fieldDate = $id('field-date');
+    els.fieldDescription = $id('field-description');
+    els.fieldTags = $id('field-tags');
+    els.fieldDraft = $id('field-draft');
+    els.fieldSlug = $id('field-slug');
+
+    els.savePostBtn = $id('save-post-btn');
+    els.deletePostBtn = $id('delete-post-btn');
+    els.insertImageBtn = $id('insert-image-btn');
+    els.postImageInput = $id('post-image-input');
+    els.importMdBtn = $id('import-md-btn');
+    els.cleanEscapesBtn = $id('clean-escapes-btn');
+    els.attachmentBar = $id('attachment-bar');
+
+    els.gallerySub = $id('gallery-sub');
+    els.galleryGrid = $id('gallery-grid');
+    els.galleryUploadBtn = $id('gallery-upload-btn');
+    els.galleryFileInput = $id('gallery-file-input');
+    els.galleryPublishBtn = $id('gallery-publish-btn');
+    els.galleryDrop = $id('gallery-drop');
+
+    els.aboutTitle = $id('about-title');
+    els.aboutGithub = $id('about-github');
+    els.aboutInput = $id('about-input');
+    els.aboutPreview = $id('about-preview');
+    els.saveAboutBtn = $id('save-about-btn');
+  }
+
+  /* ============================================================
+     通用工具
+     ============================================================ */
+
+  function setStatus(text) {
+    if (els.postStatus) els.postStatus.textContent = text || '';
+  }
+
+  function toast(message, type) {
+    if (!els.toast) return;
+    els.toast.textContent = message;
+    els.toast.className = 'toast' + (type ? ' is-' + type : '');
+    els.toast.hidden = false;
+    window.requestAnimationFrame(function () { els.toast.classList.add('is-visible'); });
+    window.clearTimeout(state.toastTimer);
+    state.toastTimer = window.setTimeout(function () {
+      els.toast.classList.remove('is-visible');
+      window.setTimeout(function () { els.toast.hidden = true; }, 220);
+    }, type === 'error' ? 4200 : 3000);
+  }
+
+  function friendlyError(err) {
+    if (!err) return '操作失败，请稍后重试。';
+    if (err.status === 401) return 'Token 无效或已过期，请重新生成。';
+    if (err.status === 403) return err.message || 'Token 没有写入权限。';
+    if (err.status === 404) return '找不到仓库或文件，请检查 Token 范围。';
+    if (err.status === 409 || err.status === 422) return '分支刚被更新，请重试一次。';
+    if (/failed to fetch|network|load failed/i.test(err.message || '')) return '无法连接 GitHub，请检查网络。';
+    return err.message || '操作失败，请稍后重试。';
+  }
+
+  function formatBytes(size) {
+    var n = Number(size) || 0;
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB';
+    return (n / 1024 / 1024).toFixed(1) + ' MB';
+  }
+
+  function shortDate(value) {
+    var m = /^\d{4}-\d{2}-\d{2}/.exec(String(value || ''));
+    return m ? m[0] : '';
+  }
+
+  function nowE8() {
+    var shifted = new Date(Date.now() + 8 * 3600 * 1000);
+    return shifted.toISOString().slice(0, 19).replace('T', ' ') + '+08:00';
+  }
+
+  function stampE8() {
+    var shifted = new Date(Date.now() + 8 * 3600 * 1000);
+    var iso = shifted.toISOString();
+    return iso.slice(0, 10).replace(/-/g, '') + '-' + iso.slice(11, 19).replace(/:/g, '');
+  }
+
+  function timeText() {
+    var d = new Date();
+    return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }
+
+  function cloneMeta(meta) {
+    try { return JSON.parse(JSON.stringify(meta || {})); } catch (e) { return {}; }
+  }
+
+  var SLUG_STRIP;
+  try { SLUG_STRIP = new RegExp('[^\\p{L}\\p{N}-]+', 'gu'); }
+  catch (e) { SLUG_STRIP = /[^a-zA-Z0-9\u4e00-\u9fa5-]+/g; }
+
+  function slugify(input) {
+    var s = String(input || '').trim().toLowerCase()
+      .replace(/[\s_]+/g, '-')
+      .replace(SLUG_STRIP, '-')
+      .replace(/-{2,}/g, '-')
+      .replace(/^-+|-+$/g, '');
+    return s.slice(0, 64);
+  }
+
+  function defaultSlug() {
+    var stamp = stampE8(); // YYYYMMDD-HHmmss
+    return 'post-' + stamp.slice(0, 8) + '-' + stamp.slice(9, 13);
+  }
+
+  function uniqueSlug(base) {
+    var candidate = slugify(base) || defaultSlug();
+    var used = Object.create(null);
+    state.posts.forEach(function (post) { used[post.slug.toLowerCase()] = true; });
+    if (!used[candidate.toLowerCase()]) return candidate;
+    var n = 2;
+    while (used[(candidate + '-' + n).toLowerCase()]) n++;
+    return candidate + '-' + n;
+  }
+
+  function parseTags(value) {
+    return String(value || '').split(/[,，、]/).map(function (s) { return s.trim(); }).filter(Boolean);
+  }
+
+  function tagsText(value) {
+    if (Array.isArray(value)) return value.join(', ');
+    return value == null ? '' : String(value);
+  }
+
+  function isBlocked() {
+    return document.body.classList.contains('is-busy');
+  }
+
+  function setBusy(busy, label) {
+    document.body.classList.toggle('is-busy', !!busy);
+    if (els.loginSubmit) {
+      els.loginSubmit.disabled = !!busy;
+      els.loginSubmit.textContent = busy ? (label || '正在校验…') : '进入写作台';
+    }
+    if (els.tokenInput) els.tokenInput.disabled = !!busy;
+  }
+
+  function readJson(key) {
+    try {
+      var raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+
+  function writeJson(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); return true; }
+    catch (e) { return false; }
+  }
+
+  function removeKey(key) {
+    try { localStorage.removeItem(key); } catch (e) {}
+  }
+
+  /* ============================================================
+     主题 / 侧栏 / 视图 / 弹窗
+     ============================================================ */
+
+  function setTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    try { localStorage.setItem('theme', theme); } catch (e) {}
+  }
+
+  function isMobile() {
+    return window.matchMedia && window.matchMedia('(max-width: 840px)').matches;
+  }
+
+  function syncSidebarButton() {
+    if (!els.sidebarToggle) return;
+    var open = isMobile()
+      ? document.body.classList.contains('sidebar-open')
+      : !document.body.classList.contains('sidebar-collapsed');
+    els.sidebarToggle.setAttribute('aria-expanded', String(open));
+    els.sidebarToggle.setAttribute('aria-label',
+      (isMobile() ? (open ? '关闭' : '打开') : (open ? '收起' : '展开')) + '文章列表');
+  }
+
+  function setSidebar(open) {
+    document.body.classList.toggle('sidebar-open', !!open);
+    if (els.sidebarBackdrop) els.sidebarBackdrop.hidden = !open || !isMobile();
+    syncSidebarButton();
+  }
+
+  function setView(name) {
+    state.view = name;
+    $$('.tab').forEach(function (tab) {
+      var active = tab.getAttribute('data-view') === name;
+      tab.classList.toggle('is-active', active);
+      if (active) tab.setAttribute('aria-current', 'page');
+      else tab.removeAttribute('aria-current');
+    });
+
+    ['posts', 'gallery', 'about'].forEach(function (key) {
+      var section = $id('view-' + key);
+      if (!section) return;
+      var active = key === name;
+      section.hidden = !active;
+      section.classList.toggle('is-active', active);
+    });
+
+    setSidebar(false);
+    if (name === 'gallery') loadGallery();
+    if (name === 'about' && !state.about.loaded) loadAbout();
+  }
+
+  function closeModal(value) {
+    var current = state.modal;
+    if (!current) {
+      if (els.modalRoot) {
+        els.modalRoot.hidden = true;
+        els.modalRoot.innerHTML = '';
+      }
+      return;
+    }
+    state.modal = null;
+    document.removeEventListener('keydown', current.onKey);
+    els.modalRoot.hidden = true;
+    els.modalRoot.innerHTML = '';
+    if (current.resolve) current.resolve(value);
+  }
+
+  function showModal(html, resolve, setup) {
+    closeModal(false);
+    els.modalRoot.innerHTML = html;
+    els.modalRoot.hidden = false;
+
+    var onKey = function (event) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeModal(false);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    state.modal = { resolve: resolve, onKey: onKey };
+
+    els.modalRoot.onclick = function (event) {
+      if (event.target === els.modalRoot) closeModal(false);
+    };
+
+    if (setup) setup({ root: els.modalRoot, close: closeModal });
+  }
+
+  function confirmDialog(options) {
+    options = options || {};
+    var title = esc(options.title || '确认');
+    var text = options.text || '';
+    var confirmText = esc(options.confirmText || '确认');
+    var cancelText = esc(options.cancelText || '取消');
+    var html = '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">' +
+      '<h2 class="modal-title" id="modal-title">' + title + '</h2>' +
+      '<p class="modal-text">' + text + '</p>' +
+      '<div class="modal-actions">' +
+      '<button class="btn" type="button" data-modal-cancel>' + cancelText + '</button>' +
+      '<button class="btn ' + (options.danger ? 'btn-danger' : 'btn-primary') + '" type="button" data-modal-confirm>' +
+      confirmText + '</button></div></div>';
+
+    return new Promise(function (resolve) {
+      showModal(html, resolve, function (ctx) {
+        var cancel = $('[data-modal-cancel]', ctx.root);
+        var confirm = $('[data-modal-confirm]', ctx.root);
+        if (cancel) cancel.addEventListener('click', function () { ctx.close(false); });
+        if (confirm) {
+          confirm.addEventListener('click', function () { ctx.close(true); });
+          window.setTimeout(function () { confirm.focus(); }, 30);
+        }
+      });
+    });
+  }
+
+  function guardDirty() {
+    if (!state.dirty) return Promise.resolve(true);
+    return confirmDialog({
+      title: '未保存的改动',
+      text: '当前文章还有未保存的改动。继续操作会丢弃这些改动。',
+      confirmText: '放弃改动',
+      danger: true
+    });
+  }
+
+  /* ============================================================
+     登录 / 启动
+     ============================================================ */
+
+  function showLogin(message) {
+    if (els.appView) els.appView.hidden = true;
+    if (els.loginView) els.loginView.hidden = false;
+    document.body.classList.remove('is-authed');
+    stopDeployPolling();
+    if (els.loginError) {
+      els.loginError.textContent = message || '';
+      els.loginError.hidden = !message;
+    }
+  }
+
+  function showApp(info, silent) {
+    if (els.loginView) els.loginView.hidden = true;
+    if (els.appView) els.appView.hidden = false;
+    document.body.classList.add('is-authed');
+    setView(state.view || 'posts');
+    if (!state.postsLoaded) loadPosts(true);
+    refreshDeploy();
+    if (!silent && info && info.login) toast('已连接 GitHub · ' + info.login, 'success');
+  }
+
+  function loginWithToken(token, silent) {
+    if (!GH) {
+      showLogin('GitHub 数据层未加载，请刷新页面。');
+      return Promise.resolve();
+    }
+    setBusy(true);
+    if (els.loginError) els.loginError.hidden = true;
+    return GH.verifyAuth(token).then(function (info) {
+      GH.setToken(token);
+      if (els.tokenInput) els.tokenInput.value = '';
+      state.initialized = true;
+      showApp(info, silent);
+    }).catch(function (err) {
+      if (err && err.status === 401) GH.clearToken();
+      showLogin(friendlyError(err));
+    }).then(function () {
+      setBusy(false);
+    });
+  }
+
+  function doLogout() {
+    if (GH) {
+      GH.clearToken();
+      GH.clearBlobCache();
+    }
+    stopDeployPolling();
+    state.posts = [];
+    state.postsLoaded = false;
+    state.postsLoading = false;
+    state.postsPromise = null;
+    state.current = null;
+    state.dirty = false;
+    state.gallery.loaded = false;
+    state.gallery.images = [];
+    state.gallery.pending = [];
+    state.gallery.deleted = Object.create(null);
+    state.about.loaded = false;
+    state.about.meta = {};
+    state.about.body = '';
+    state.about.images = Object.create(null);
+    emptyEditor('登录后载入文章…');
+    showLogin('');
+    toast('已退出，本地 Token 已清除。');
+  }
+
+  /* ============================================================
+     文章列表
+     ============================================================ */
+
+  function hasDraft(slug) {
+    try { return !!localStorage.getItem(DRAFT_PREFIX + slug); } catch (e) { return false; }
+  }
+
+  function renderPostList() {
+    if (!els.postList) return;
+    var query = state.search.trim().toLowerCase();
+
+    var posts = state.posts.filter(function (post) {
+      if (state.filter === 'published' && post.draft) return false;
+      if (state.filter === 'draft' && !post.draft) return false;
+      if (!query) return true;
+      return (post.title || '').toLowerCase().indexOf(query) !== -1 ||
+        post.slug.toLowerCase().indexOf(query) !== -1;
+    });
+
+    if (!posts.length) {
+      var message = state.posts.length ? '没有匹配的文章。' : '还没有文章。点「＋ 新文章」开始。';
+      els.postList.innerHTML = '<li class="sidebar-empty">' + esc(message) + '</li>';
+      return;
+    }
+
+    var html = '';
+    posts.forEach(function (post) {
+      var active = state.current && state.current.slug === post.slug && state.current.mode === 'edit';
+      var dirty = (active && state.dirty) || hasDraft(post.slug);
+      var date = shortDate(post.date);
+      html += '<li><button class="post-item' + (active ? ' is-active' : '') + (dirty ? ' is-dirty' : '') +
+        '" type="button" data-slug="' + esc(post.slug) + '">' +
+        '<span class="post-item-title">' + esc(post.title || post.slug) + '</span>' +
+        '<span class="post-item-meta">' +
+        (date ? '<span class="post-item-date">' + esc(date) + '</span>' : '<span>无日期</span>') +
+        (post.draft ? '<span class="post-item-badge is-draft">草稿</span>' : '') +
+        (dirty ? '<span>未保存</span>' : '') +
+        '</span></button></li>';
+    });
+    els.postList.innerHTML = html;
+  }
+
+  function loadPosts(openFirst) {
+    if (state.postsLoading && state.postsPromise) return state.postsPromise;
+
+    state.postsLoading = true;
+    if (els.postList) els.postList.innerHTML = '<li class="sidebar-empty">正在载入文章…</li>';
+
+    state.postsPromise = GH.listPosts().then(function (posts) {
+      state.posts = posts || [];
+      state.postsLoaded = true;
+      renderPostList();
+
+      if (state.current && state.current.mode === 'edit') {
+        syncCurrentFromList();
+      } else if (!state.current && openFirst && state.posts.length) {
+        openPost(state.posts[0]);
+      } else if (!state.current && !state.posts.length) {
+        emptyEditor('还没有文章。写第一篇吧。');
+      }
+      return state.posts;
+    }).catch(function (err) {
+      state.postsLoaded = true;
+      if (els.postList) {
+        els.postList.innerHTML = '<li class="sidebar-empty">文章载入失败：' + esc(friendlyError(err)) + '</li>';
+      }
+      toast(friendlyError(err), 'error');
+      return [];
+    }).then(function (posts) {
+      state.postsLoading = false;
+      state.postsPromise = null;
+      return posts;
+    });
+
+    return state.postsPromise;
+  }
+
+  function syncCurrentFromList() {
+    if (!state.current) return;
+    var found = null;
+    for (var i = 0; i < state.posts.length; i++) {
+      if (state.posts[i].slug === state.current.slug) { found = state.posts[i]; break; }
+    }
+    if (found) {
+      state.current.original = found;
+      if (!state.dirty) {
+        var parsed = MD.parseFrontMatter(found.content || '');
+        state.current.meta = parsed.meta;
+      }
+    }
+  }
+
+  function selectPost(slug) {
+    if (state.saving || state.deleting) {
+      toast('正在提交改动，请稍候。');
+      return;
+    }
+
+    var post = null;
+    for (var i = 0; i < state.posts.length; i++) {
+      if (state.posts[i].slug === slug) { post = state.posts[i]; break; }
+    }
+    if (!post) return;
+
+    if (state.current && state.current.mode === 'edit' && state.current.slug === slug) {
+      setSidebar(false);
+      return;
+    }
+
+    guardDirty().then(function (ok) {
+      if (!ok) return;
+      openPost(post);
+    });
+  }
+
+  function emptyEditor(message) {
+    state.current = null;
+    state.dirty = false;
+    if (els.postMeta) els.postMeta.hidden = true;
+    if (els.editorInput) {
+      els.editorInput.value = '';
+      els.editorInput.disabled = true;
+      els.editorInput.placeholder = '选择左侧文章，或新建一篇…';
+    }
+    if (els.preview) els.preview.innerHTML = '';
+    if (els.postSlug) els.postSlug.textContent = '未选择文章';
+    setStatus(message || '');
+    if (els.deletePostBtn) els.deletePostBtn.disabled = true;
+    if (els.attachmentBar) {
+      els.attachmentBar.hidden = true;
+      els.attachmentBar.innerHTML = '';
+    }
+  }
+
+  function updateSlugLabel() {
+    if (!state.current) return;
+    if (state.current.mode === 'new') {
+      if (els.postSlug) els.postSlug.textContent = '新文章 · ' + (els.fieldSlug.value || state.current.slug);
+    } else {
+      if (els.postSlug) els.postSlug.textContent = state.current.slug;
+    }
+  }
+
+  function openPost(post) {
+    var parsed = MD.parseFrontMatter(post.content || '');
+    var meta = parsed.meta || {};
+    var body = parsed.body || '';
+
+    state.current = {
+      mode: 'edit',
+      slug: post.slug,
+      meta: cloneMeta(meta),
+      original: post,
+      existingImages: (post.images || []).slice(),
+      attachments: []
+    };
+    state.dirty = false;
+
+    if (els.fieldTitle) els.fieldTitle.value = meta.title != null ? String(meta.title) : (post.title || '');
+    if (els.fieldDescription) els.fieldDescription.value = meta.description != null ? String(meta.description) : '';
+    if (els.fieldDate) els.fieldDate.value = meta.date != null ? String(meta.date) : (post.date || '');
+    if (els.fieldDraft) els.fieldDraft.checked = meta.draft === true;
+    if (els.fieldTags) els.fieldTags.value = tagsText(meta.tags);
+    if (els.fieldSlug) {
+      els.fieldSlug.value = post.slug;
+      els.fieldSlug.readOnly = true;
+    }
+
+    if (els.postMeta) els.postMeta.hidden = false;
+    if (els.editorInput) {
+      els.editorInput.value = body;
+      els.editorInput.disabled = false;
+      els.editorInput.placeholder = '在这里写 Markdown…';
+    }
+    if (els.deletePostBtn) els.deletePostBtn.disabled = false;
+    setStatus(meta.draft ? '草稿' : '已发布');
+    updateSlugLabel();
+    renderPostList();
+    renderAttachmentBar();
+    schedulePreview(0);
+    setSidebar(false);
+    maybeRestoreDraft(post.slug);
+  }
+
+  function createNewPost(options) {
+    options = options || {};
+    var slug = uniqueSlug(defaultSlug());
+
+    state.current = {
+      mode: 'new',
+      slug: slug,
+      meta: {},
+      original: null,
+      existingImages: [],
+      attachments: []
+    };
+    state.dirty = false;
+
+    if (els.fieldTitle) els.fieldTitle.value = '';
+    if (els.fieldDescription) els.fieldDescription.value = '';
+    if (els.fieldDate) els.fieldDate.value = nowE8();
+    if (els.fieldDraft) els.fieldDraft.checked = true;
+    if (els.fieldTags) els.fieldTags.value = '';
+    if (els.fieldSlug) {
+      els.fieldSlug.value = slug;
+      els.fieldSlug.readOnly = false;
+    }
+
+    if (els.postMeta) els.postMeta.hidden = false;
+    if (els.editorInput) {
+      els.editorInput.value = '';
+      els.editorInput.disabled = false;
+      els.editorInput.placeholder = '在这里写 Markdown…';
+    }
+    if (els.deletePostBtn) els.deletePostBtn.disabled = true;
+    setStatus('新文章');
+    updateSlugLabel();
+    renderPostList();
+    renderAttachmentBar();
+    schedulePreview(0);
+    setSidebar(false);
+    if (options.focus !== false && els.fieldTitle) els.fieldTitle.focus();
+    if (!options.skipDraft) maybeRestoreDraft('__new__');
+    return state.current;
+  }
+
+  /* ============================================================
+     本地草稿
+     ============================================================ */
+
+  function currentDraftKey() {
+    if (!state.current) return null;
+    return DRAFT_PREFIX + (state.current.mode === 'new' ? '__new__' : state.current.slug);
+  }
+
+  function pendingForDraft() {
+    if (!state.current) return [];
+    var total = state.current.attachments.reduce(function (n, item) {
+      return n + String(item.base64 || '').length;
+    }, 0);
+    if (total > 1500000) return [];
+    return state.current.attachments.map(function (item) {
+      return { name: item.name, base64: item.base64, mime: item.mime, size: item.size };
+    });
+  }
+
+  function saveDraftNow() {
+    if (!state.current || !state.dirty) return;
+    var key = currentDraftKey();
+    if (!key) return;
+    var payload = {
+      title: els.fieldTitle ? els.fieldTitle.value : '',
+      description: els.fieldDescription ? els.fieldDescription.value : '',
+      date: els.fieldDate ? els.fieldDate.value : '',
+      draft: els.fieldDraft ? els.fieldDraft.checked : false,
+      tags: els.fieldTags ? els.fieldTags.value : '',
+      body: els.editorInput ? els.editorInput.value : '',
+      pending: pendingForDraft(),
+      savedAt: Date.now()
+    };
+    writeJson(key, payload);
+  }
+
+  function clearDraft(slug) {
+    removeKey(DRAFT_PREFIX + slug);
+  }
+
+  function maybeRestoreDraft(slug) {
+    var key = DRAFT_PREFIX + slug;
+    var draft = readJson(key);
+    if (!draft) return;
+
+    var unchanged = draft.body === (els.editorInput ? els.editorInput.value : '') &&
+      draft.title === (els.fieldTitle ? els.fieldTitle.value : '') &&
+      draft.description === (els.fieldDescription ? els.fieldDescription.value : '') &&
+      draft.date === (els.fieldDate ? els.fieldDate.value : '') &&
+      !!draft.draft === !!(els.fieldDraft && els.fieldDraft.checked);
+    if (unchanged) return;
+
+    var when = draft.savedAt ? new Date(draft.savedAt).toLocaleString() : '之前';
+    confirmDialog({
+      title: '发现本地草稿',
+      text: '本机保存了一份 ' + esc(when) + ' 的草稿。要恢复到编辑器吗？恢复后仍需点「保存发布」才会提交。',
+      confirmText: '恢复草稿',
+      cancelText: '忽略'
+    }).then(function (ok) {
+      if (!ok) return;
+      if (!state.current) return;
+      if (currentDraftKey() !== key) return;
+      if (state.dirty) return;
+
+      if (els.fieldTitle) els.fieldTitle.value = draft.title || '';
+      if (els.fieldDescription) els.fieldDescription.value = draft.description || '';
+      if (els.fieldDate) els.fieldDate.value = draft.date || '';
+      if (els.fieldDraft) els.fieldDraft.checked = !!draft.draft;
+      if (els.fieldTags) els.fieldTags.value = draft.tags || '';
+      if (els.editorInput) els.editorInput.value = draft.body || '';
+
+      state.current.attachments = [];
+      (draft.pending || []).forEach(function (item) {
+        if (!item || !item.name || !item.base64) return;
+        var dataUrl = 'data:' + (item.mime || 'image/png') + ';base64,' + item.base64;
+        state.current.attachments.push({
+          name: item.name,
+          base64: item.base64,
+          dataUrl: dataUrl,
+          size: item.size || MD.base64Size(item.base64),
+          mime: item.mime || 'image/png',
+          kind: 'draft'
+        });
+      });
+
+      markDirty();
+      updateSlugLabel();
+      renderAttachmentBar();
+      schedulePreview(0);
+      toast('已恢复本地草稿');
+    });
+  }
+
+  function markDirty() {
+    if (!state.current) return;
+    state.dirty = true;
+    setStatus('未保存');
+    if (els.postList) {
+      var active = $('.post-item.is-active', els.postList);
+      if (active) active.classList.add('is-dirty');
+    }
+    window.clearTimeout(state.draftTimer);
+    state.draftTimer = window.setTimeout(saveDraftNow, 900);
+  }
+
+  /* ============================================================
+     预览 / 图片解析
+     ============================================================ */
+
+  function schedulePreview(delay) {
+    window.clearTimeout(state.previewTimer);
+    state.previewTimer = window.setTimeout(renderPreview, delay == null ? 120 : delay);
+  }
+
+  function cleanRelative(src) {
+    var s = String(src || '').trim().replace(/^<|>$/g, '').replace(/\\/g, '/');
+    s = s.split('#')[0].split('?')[0];
+    try { s = decodeURIComponent(s); } catch (e) {}
+    return s.replace(/^\.\//, '');
+  }
+
+  function makePostImageResolver() {
+    var pending = Object.create(null);
+    var existing = Object.create(null);
+
+    if (state.current) {
+      state.current.attachments.forEach(function (item) {
+        pending[item.name.toLowerCase()] = item.dataUrl;
+        pending[(item.name.split('/').pop() || '').toLowerCase()] = item.dataUrl;
+      });
+      state.current.existingImages.forEach(function (img) {
+        existing[img.name.toLowerCase()] = img;
+        var base = (img.name.split('/').pop() || '').toLowerCase();
+        if (!existing[base]) existing[base] = img;
+        if (img.path) existing[img.path.toLowerCase()] = img;
+      });
+    }
+
+    return function (src) {
+      if (!src) return '';
+      if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|\/|#)/i.test(src)) return src;
+
+      var clean = cleanRelative(src);
+      var lower = clean.toLowerCase();
+      var base = (lower.split('/').pop() || '');
+
+      if (pending[lower]) return pending[lower];
+      if (pending[base]) return pending[base];
+
+      var hit = existing[lower] || existing[base] || existing['assets/' + base];
+      if (hit) {
+        if (hit._url) return hit._url;
+        if (!hit._loading) {
+          hit._loading = true;
+          GH.getRawImageUrl(hit.path, hit.sha).then(function (url) {
+            hit._url = url;
+            hit._loading = false;
+            schedulePreview(0);
+          }).catch(function () {
+            hit._loading = false;
+            schedulePreview(0);
+          });
+        }
+        return '';
+      }
+      return src;
+    };
+  }
+
+  function renderPreview() {
+    if (!els.preview) return;
+    if (!state.current) {
+      els.preview.innerHTML = '';
+      return;
+    }
+    try {
+      els.preview.innerHTML = MD.render(els.editorInput ? els.editorInput.value : '', {
+        resolveImage: makePostImageResolver()
+      });
+    } catch (err) {
+      els.preview.innerHTML = '<p class="sidebar-empty">预览渲染失败：' + esc(err.message) + '</p>';
+    }
+  }
+
+  /* ============================================================
+     附件条 / 插入图片 / 粘贴
+     ============================================================ */
+
+  function attachmentNames() {
+    var names = Object.create(null);
+    if (!state.current) return names;
+    state.current.existingImages.forEach(function (img) { names[img.name.toLowerCase()] = true; });
+    state.current.attachments.forEach(function (img) { names[img.name.toLowerCase()] = true; });
+    return names;
+  }
+
+  function makeUniqueAttachmentName(name, extra) {
+    var used = attachmentNames();
+    if (state.current) {
+      state.current.existingImages.forEach(function (img) { used[(img.name.split('/').pop() || '').toLowerCase()] = true; });
+    }
+    if (extra) {
+      Object.keys(extra).forEach(function (key) { used[key.toLowerCase()] = true; });
+    }
+
+    var candidate = MD.safeImageName(name);
+    if (!used[candidate.toLowerCase()]) return candidate;
+    var dot = candidate.lastIndexOf('.');
+    var stem = dot === -1 ? candidate : candidate.slice(0, dot);
+    var ext = dot === -1 ? '' : candidate.slice(dot);
+    var n = 2;
+    while (used[(stem + '-' + n + ext).toLowerCase()]) n++;
+    return stem + '-' + n + ext;
+  }
+
+  function addAttachment(name, dataUrl, size, mime, kind, exact) {
+    if (!state.current) return null;
+    var finalName = exact ? name : makeUniqueAttachmentName(name);
+    var base64 = MD.dataUrlToBase64(dataUrl);
+    var item = {
+      name: finalName,
+      base64: base64,
+      dataUrl: dataUrl,
+      size: size || MD.base64Size(base64),
+      mime: mime || 'image/png',
+      kind: kind || 'manual'
+    };
+    state.current.attachments.push(item);
+    return item;
+  }
+
+  function insertAt(start, end, text) {
+    if (!els.editorInput || !state.current) return;
+    var value = els.editorInput.value;
+    start = Math.max(0, Math.min(start == null ? value.length : start, value.length));
+    end = Math.max(start, Math.min(end == null ? start : end, value.length));
+    els.editorInput.value = value.slice(0, start) + text + value.slice(end);
+    var pos = start + text.length;
+    els.editorInput.selectionStart = pos;
+    els.editorInput.selectionEnd = pos;
+    els.editorInput.focus();
+    markDirty();
+    schedulePreview(0);
+  }
+
+  function insertImageRefs(names) {
+    if (!names.length) return;
+    var text = names.map(function (name) { return '![](' + name + ')'; }).join('\n');
+    insertAt(els.editorInput.selectionStart, els.editorInput.selectionEnd, text);
+  }
+
+  function renderAttachmentBar() {
+    if (!els.attachmentBar) return;
+    if (!state.current) {
+      els.attachmentBar.hidden = true;
+      els.attachmentBar.innerHTML = '';
+      return;
+    }
+
+    var existing = state.current.existingImages || [];
+    var pending = state.current.attachments || [];
+    if (!existing.length && !pending.length) {
+      els.attachmentBar.hidden = true;
+      els.attachmentBar.innerHTML = '';
+      return;
+    }
+
+    var html = '';
+    existing.forEach(function (img) {
+      var src = img._url ? esc(img._url) : '';
+      html += '<div class="attach-chip is-existing" data-name="' + esc(img.name) + '">' +
+        '<img alt=""' + (src ? ' src="' + src + '"' : '') +
+        ' data-thumb-path="' + esc(img.path) + '" data-thumb-sha="' + esc(img.sha || '') + '">' +
+        '<span class="attach-name">' + esc(img.name) +
+        '<span class="attach-flag">已上传</span></span>' +
+        '<span class="attach-actions"><button class="attach-btn" type="button" data-attach-insert="' +
+        esc(img.name) + '" title="插入引用" aria-label="插入引用">＋</button></span></div>';
+    });
+    pending.forEach(function (img) {
+      html += '<div class="attach-chip" data-name="' + esc(img.name) + '">' +
+        '<img alt="" src="' + esc(img.dataUrl) + '">' +
+        '<span class="attach-name">' + esc(img.name) +
+        '<span class="attach-flag">待上传 · ' + esc(formatBytes(img.size)) + '</span></span>' +
+        '<span class="attach-actions">' +
+        '<button class="attach-btn" type="button" data-attach-insert="' + esc(img.name) +
+        '" title="插入引用" aria-label="插入引用">＋</button>' +
+        '<button class="attach-btn" type="button" data-attach-remove="' + esc(img.name) +
+        '" title="移除待上传图片" aria-label="移除待上传图片">×</button></span></div>';
+    });
+
+    els.attachmentBar.innerHTML = html;
+    els.attachmentBar.hidden = false;
+
+    $$('img[data-thumb-path]', els.attachmentBar).forEach(function (node) {
+      if (node.getAttribute('src')) return;
+      var path = node.getAttribute('data-thumb-path');
+      var sha = node.getAttribute('data-thumb-sha') || null;
+      GH.getRawImageUrl(path, sha).then(function (url) {
+        node.src = url;
+      }).catch(function () {});
+    });
+  }
+
+  function handleAttachmentClick(event) {
+    var button = event.target.closest ? event.target.closest('button') : null;
+    if (!button || !state.current) return;
+
+    var insertName = button.getAttribute('data-attach-insert');
+    if (insertName) {
+      insertAt(els.editorInput.selectionStart, els.editorInput.selectionEnd, '![](' + insertName + ')');
+      return;
+    }
+
+    var removeName = button.getAttribute('data-attach-remove');
+    if (removeName) {
+      state.current.attachments = state.current.attachments.filter(function (img) {
+        return img.name !== removeName;
+      });
+      markDirty();
+      renderAttachmentBar();
+      schedulePreview(0);
+    }
+  }
+
+  function fileToDataUrl(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(String(reader.result || '')); };
+      reader.onerror = function () { reject(reader.error || new Error('读取图片失败')); };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function guessMime(name, fallback) {
+    if (fallback && /^image\//.test(fallback)) return fallback;
+    if (/\.png$/i.test(name)) return 'image/png';
+    if (/\.webp$/i.test(name)) return 'image/webp';
+    if (/\.gif$/i.test(name)) return 'image/gif';
+    if (/\.avif$/i.test(name)) return 'image/avif';
+    return 'image/jpeg';
+  }
+
+  function handlePickedImages(files) {
+    if (!state.current) {
+      toast('请先新建或选择一篇文章。');
+      return;
+    }
+    var list = Array.prototype.slice.call(files || []).filter(function (file) {
+      return /^image\//.test(file.type) || IMAGE_RE.test(file.name || '');
+    });
+    if (!list.length) return;
+
+    var chain = Promise.resolve();
+    var names = [];
+    list.forEach(function (file) {
+      chain = chain.then(function () {
+        return fileToDataUrl(file).then(function (dataUrl) {
+          var item = addAttachment(file.name, dataUrl, file.size, guessMime(file.name, file.type), 'manual');
+          if (item) names.push(item.name);
+        });
+      }).catch(function (err) {
+        toast('图片读取失败：' + err.message, 'error');
+      });
+    });
+
+    chain.then(function () {
+      insertImageRefs(names);
+      renderAttachmentBar();
+      if (names.length) toast('已挂载 ' + names.length + ' 张图片');
+    });
+  }
+
+  function reservePasteNames(count) {
+    var stamp = stampE8();
+    var names = [];
+    var extra = Object.create(null);
+    for (var i = 0; i < count; i++) {
+      var base = 'img-' + stamp + (i ? '-' + (i + 1) : '') + '.png';
+      var unique = makeUniqueAttachmentName(base, extra);
+      extra[unique.toLowerCase()] = true;
+      names.push(unique);
+    }
+    return names;
+  }
+
+  function handlePaste(event) {
+    if (!state.current) return;
+    var clipboard = event.clipboardData;
+    if (!clipboard || !clipboard.items) return;
+
+    var files = [];
+    for (var i = 0; i < clipboard.items.length; i++) {
+      var item = clipboard.items[i];
+      if (item.kind === 'file' && /^image\//.test(item.type || '')) {
+        var file = item.getAsFile();
+        if (file) files.push(file);
+      }
+    }
+    if (!files.length) return;
+
+    event.preventDefault();
+    var start = els.editorInput.selectionStart;
+    var end = els.editorInput.selectionEnd;
+    var names = reservePasteNames(files.length);
+    var inserted = [];
+    var chain = Promise.resolve();
+
+    files.forEach(function (file, index) {
+      chain = chain.then(function () {
+        var reserved = names[index];
+        return MD.stripExif(file, {
+          mime: 'image/png',
+          name: reserved.replace(/\.png$/i, '')
+        }).then(function (cleaned) {
+          var dataUrl = cleaned.dataUrl;
+          addAttachment(cleaned.name || reserved, dataUrl, cleaned.size, 'image/png', 'paste', true);
+          inserted.push(cleaned.name || reserved);
+        }).catch(function () {
+          return fileToDataUrl(file).then(function (dataUrl) {
+            var fallback = reserved.replace(/\.png$/i, /^image\/jpe?g$/i.test(file.type) ? '.jpg' : '.png');
+            addAttachment(fallback, dataUrl, file.size, guessMime(file.name, file.type), 'paste', true);
+            inserted.push(fallback);
+          });
+        });
+      });
+    });
+
+    chain.then(function () {
+      insertAt(start, end, inserted.map(function (name) { return '![](' + name + ')'; }).join('\n'));
+      renderAttachmentBar();
+      if (inserted.length) toast('已粘贴 ' + inserted.length + ' 张图片');
+    }).catch(function (err) {
+      toast('粘贴图片失败：' + err.message, 'error');
+    });
+  }
+
+  /* ============================================================
+     导入弹窗
+     ============================================================ */
+
+  function openImportDialog() {
+    if (!state.current) {
+      toast('请先新建或选择一篇文章。');
+      return;
+    }
+
+    var html = '<div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="import-title">' +
+      '<h2 class="modal-title" id="import-title">导入 Markdown</h2>' +
+      '<p class="modal-text">拖入 .md 文件或整个文件夹。代码块与行内代码里的图片路径不会被改写；同名图片会自动加 <code>-2</code>。</p>' +
+      '<div class="import-drop" id="import-drop">' +
+      '<p>把 .md 或文件夹拖到这里</p>' +
+      '<div class="import-actions">' +
+      '<button class="btn btn-small" type="button" data-import-pick="files">选择文件</button>' +
+      '<button class="btn btn-small" type="button" data-import-pick="folder">选择文件夹</button>' +
+      '</div></div>' +
+      '<p class="import-status" id="import-status"></p>' +
+      '<input id="import-files-input" type="file" multiple accept=".md,.markdown,.mdown,image/*" hidden>' +
+      '<input id="import-folder-input" type="file" webkitdirectory directory multiple hidden>' +
+      '<div class="modal-actions"><button class="btn" type="button" data-modal-cancel>取消</button></div></div>';
+
+    showModal(html, null, function (ctx) {
+      var drop = $id('import-drop');
+      var status = $id('import-status');
+      var filesInput = $id('import-files-input');
+      var folderInput = $id('import-folder-input');
+      var cancel = $('[data-modal-cancel]', ctx.root);
+      var pickFiles = $('[data-import-pick="files"]', ctx.root);
+      var pickFolder = $('[data-import-pick="folder"]', ctx.root);
+
+      function setImportStatus(text, isError) {
+        if (!status) return;
+        status.textContent = text || '';
+        status.className = 'import-status' + (isError ? ' is-error' : '');
+      }
+
+      on(cancel, 'click', function () { ctx.close(false); });
+      on(pickFiles, 'click', function () { filesInput.click(); });
+      on(pickFolder, 'click', function () { folderInput.click(); });
+
+      on(filesInput, 'change', function () {
+        handleEntries(MD.fileListToEntries(filesInput.files));
+        filesInput.value = '';
+      });
+      on(folderInput, 'change', function () {
+        handleEntries(MD.fileListToEntries(folderInput.files));
+        folderInput.value = '';
+      });
+
+      ['dragenter', 'dragover'].forEach(function (type) {
+        on(drop, type, function (event) {
+          event.preventDefault();
+          drop.classList.add('is-over');
+        });
+      });
+      ['dragleave', 'dragend'].forEach(function (type) {
+        on(drop, type, function () { drop.classList.remove('is-over'); });
+      });
+      on(drop, 'drop', function (event) {
+        event.preventDefault();
+        drop.classList.remove('is-over');
+        setImportStatus('正在读取文件夹…');
+        MD.filesFromDataTransfer(event.dataTransfer).then(function (entries) {
+          handleEntries(entries);
+        }).catch(function (err) {
+          setImportStatus('读取失败：' + err.message, true);
+        });
+      });
+
+      function handleEntries(entries) {
+        var mdEntries = (entries || []).filter(function (entry) {
+          return MD.isMarkdownFile(entry.path || entry.file.name);
+        });
+        if (!mdEntries.length) {
+          setImportStatus('没有找到 .md 文件，请重新选择。', true);
+          return;
+        }
+        if (!entries.length) {
+          setImportStatus('没有可读取的文件。', true);
+          return;
+        }
+
+        var mdEntry = mdEntries[0];
+        setImportStatus('正在读取 ' + mdEntry.path + ' …');
+
+        MD.readTextFile(mdEntry.file).then(function (text) {
+          var parsed = MD.parseFrontMatter(text);
+          var reserved = [];
+          if (state.current) {
+            state.current.existingImages.forEach(function (img) { reserved.push(img.name); });
+            state.current.attachments.forEach(function (img) { reserved.push(img.name); });
+          }
+
+          var result = MD.prepareImport(parsed.body, entries, { reserved: reserved });
+
+          if (!state.current) createNewPost({ force: true, skipDraft: true, focus: false });
+
+          // 合并导入的元数据；不替用户补写任何字段。
+          var meta = cloneMeta(state.current.meta);
+          Object.keys(parsed.meta).forEach(function (key) { meta[key] = parsed.meta[key]; });
+          state.current.meta = meta;
+
+          if (parsed.meta.title != null && els.fieldTitle) els.fieldTitle.value = String(parsed.meta.title);
+          if (parsed.meta.description != null && els.fieldDescription) {
+            els.fieldDescription.value = String(parsed.meta.description);
+          }
+          if (parsed.meta.date != null && els.fieldDate) els.fieldDate.value = String(parsed.meta.date);
+          if (parsed.meta.draft != null && els.fieldDraft) els.fieldDraft.checked = parsed.meta.draft === true;
+          if (parsed.meta.tags != null && els.fieldTags) els.fieldTags.value = tagsText(parsed.meta.tags);
+
+          if (state.current.mode === 'new' && els.fieldSlug) {
+            var path = mdEntry.path || '';
+            var parts = path.split('/');
+            var fileBase = (parts.pop() || '').replace(/\.(md|markdown|mdown)$/i, '');
+            var candidate = '';
+            if (parts.length && /^index$/i.test(fileBase)) candidate = parts[parts.length - 1];
+            else if (!/^index$/i.test(fileBase)) candidate = fileBase;
+            if (candidate) els.fieldSlug.value = uniqueSlug(slugify(candidate));
+          }
+
+          if (els.editorInput) els.editorInput.value = result.markdown;
+
+          var chain = Promise.resolve();
+          result.images.forEach(function (image) {
+            chain = chain.then(function () {
+              return fileToDataUrl(image.file).then(function (dataUrl) {
+                addAttachment(image.name, dataUrl, image.file.size, guessMime(image.name, image.file.type), 'import', true);
+              }).catch(function () {
+                // 单张图片读取失败不阻断整篇导入。
+              });
+            });
+          });
+
+          return chain.then(function () {
+            updateSlugLabel();
+            markDirty();
+            renderAttachmentBar();
+            schedulePreview(0);
+            ctx.close(true);
+
+            var message = '已导入 ' + result.images.length + ' 张图片';
+            if (result.missing.length) {
+              message += '；缺失 ' + result.missing.length + ' 张：' +
+                result.missing.slice(0, 3).join('、') + (result.missing.length > 3 ? '…' : '');
+            }
+            if (mdEntries.length > 1) message += '（仅导入第一个 .md）';
+            toast(message, result.missing.length ? 'error' : 'success');
+          });
+        }).catch(function (err) {
+          setImportStatus('导入失败：' + friendlyError(err), true);
+        });
+      }
+    });
+  }
+
+  /* ============================================================
+     保存 / 删除文章
+     ============================================================ */
+
+  function formValues() {
+    return {
+      title: els.fieldTitle ? els.fieldTitle.value.trim() : '',
+      description: els.fieldDescription ? els.fieldDescription.value.trim() : '',
+      date: els.fieldDate ? els.fieldDate.value.trim() : '',
+      draft: !!(els.fieldDraft && els.fieldDraft.checked),
+      tags: parseTags(els.fieldTags ? els.fieldTags.value : ''),
+      slug: els.fieldSlug ? els.fieldSlug.value.trim() : '',
+      body: els.editorInput ? els.editorInput.value : ''
+    };
+  }
+
+  function savePost() {
+    if (!state.current || state.saving) return Promise.resolve();
+    var values = formValues();
+
+    if (!values.title) {
+      toast('请先填写文章标题。');
+      if (els.fieldTitle) els.fieldTitle.focus();
+      return Promise.resolve();
+    }
+
+    var slug = slugify(values.slug) || state.current.slug;
+    if (!slug) {
+      toast('目录 slug 不能为空。');
+      if (els.fieldSlug) els.fieldSlug.focus();
+      return Promise.resolve();
+    }
+
+    if (state.current.mode === 'new') {
+      for (var i = 0; i < state.posts.length; i++) {
+        if (state.posts[i].slug.toLowerCase() === slug.toLowerCase()) {
+          toast('目录 slug 已存在，请换一个。');
+          if (els.fieldSlug) els.fieldSlug.focus();
+          return Promise.resolve();
+        }
+      }
+    }
+
+    var meta = cloneMeta(state.current.meta);
+    meta.title = values.title;
+    if (values.description) meta.description = values.description;
+    else delete meta.description;
+    if (values.date) meta.date = values.date;
+    else delete meta.date;
+    meta.draft = !!values.draft;
+    meta.tags = values.tags;
+
+    var content = MD.buildFrontMatter(meta, values.body);
+    var base = 'content/posts/' + slug;
+    var upserts = [{ path: base + '/index.md', content: content }];
+    (state.current.attachments || []).forEach(function (item) {
+      upserts.push({ path: base + '/' + item.name, content: item.base64, encoding: 'base64' });
+    });
+
+    var isNew = state.current.mode === 'new';
+    var oldSlug = state.current.slug;
+    var pendingCount = (state.current.attachments || []).length;
+
+    state.saving = true;
+    if (els.savePostBtn) {
+      els.savePostBtn.disabled = true;
+      els.savePostBtn.textContent = '提交中…';
+    }
+    setStatus('正在提交…');
+
+    return GH.commitFiles({
+      message: (isNew ? 'post: 新建 ' : 'post: 更新 ') + slug,
+      upserts: upserts
+    }).then(function () {
+      var newImages = (state.current.attachments || []).map(function (item) {
+        return {
+          name: item.name,
+          path: base + '/' + item.name,
+          size: item.size,
+          url: item.dataUrl
+        };
+      });
+
+      state.current = {
+        mode: 'edit',
+        slug: slug,
+        meta: meta,
+        original: state.current.original,
+        existingImages: state.current.existingImages.concat(newImages),
+        attachments: []
+      };
+      state.dirty = false;
+
+      if (els.fieldSlug) {
+        els.fieldSlug.value = slug;
+        els.fieldSlug.readOnly = true;
+      }
+      if (els.deletePostBtn) els.deletePostBtn.disabled = false;
+
+      clearDraft('__new__');
+      clearDraft(oldSlug);
+      clearDraft(slug);
+
+      setStatus('已保存 ' + timeText());
+      updateSlugLabel();
+      renderAttachmentBar();
+      schedulePreview(0);
+
+      toast('已提交 · ' + slug + (pendingCount ? ' · ' + pendingCount + ' 张图片' : ''), 'success');
+      startDeployPolling();
+
+      return loadPosts(false).then(function () {
+        syncCurrentFromList();
+        renderPostList();
+      });
+    }).catch(function (err) {
+      setStatus('保存失败');
+      toast(friendlyError(err), 'error');
+    }).then(function () {
+      state.saving = false;
+      if (els.savePostBtn) {
+        els.savePostBtn.disabled = false;
+        els.savePostBtn.textContent = '保存发布';
+      }
+    });
+  }
+
+  function deletePost() {
+    if (!state.current || state.current.mode !== 'edit' || state.deleting) return;
+
+    var slug = state.current.slug;
+    var images = (state.current.existingImages || []).slice();
+    var deletes = ['content/posts/' + slug + '/index.md'].concat(images.map(function (img) { return img.path; }));
+
+    confirmDialog({
+      title: '删除文章',
+      text: '将删除 <code>' + esc(slug) + '</code> 的 index.md' +
+        (images.length ? ' 和 ' + images.length + ' 张图片' : '') +
+        '。此操作会直接提交到 main，无法在后台撤销。',
+      confirmText: '确认删除',
+      danger: true
+    }).then(function (ok) {
+      if (!ok) return;
+
+      state.deleting = true;
+      if (els.deletePostBtn) {
+        els.deletePostBtn.disabled = true;
+        els.deletePostBtn.textContent = '删除中…';
+      }
+
+      GH.commitFiles({
+        message: 'post: 删除 ' + slug,
+        deletes: deletes
+      }).then(function () {
+        clearDraft(slug);
+        clearDraft('__new__');
+        state.current = null;
+        state.dirty = false;
+        emptyEditor('文章已删除。');
+        toast('已删除 · ' + slug, 'success');
+        startDeployPolling();
+        return loadPosts(true);
+      }).catch(function (err) {
+        toast(friendlyError(err), 'error');
+      }).then(function () {
+        state.deleting = false;
+        if (els.deletePostBtn) {
+          els.deletePostBtn.disabled = !state.current;
+          els.deletePostBtn.textContent = '删除文章';
+        }
+      });
+    });
+  }
+
+  /* ============================================================
+     相册
+     ============================================================ */
+
+  function computeNextNumber() {
+    var max = 0;
+    state.gallery.images.forEach(function (img) {
+      var m = /^p(\d+)/i.exec(img.name);
+      if (m) max = Math.max(max, parseInt(m[1], 10));
+    });
+    state.gallery.pending.forEach(function (img) {
+      var m = /^p(\d+)/i.exec(img.name);
+      if (m) max = Math.max(max, parseInt(m[1], 10));
+    });
+    return max + 1;
+  }
+
+  function pad2(n) {
+    return (n < 10 ? '0' : '') + n;
+  }
+
+  function loadGallery() {
+    if (!GH) return Promise.resolve();
+    if (state.gallery.loading && state.gallery.promise) return state.gallery.promise;
+
+    state.gallery.loading = true;
+    state.gallery.promise = GH.listGallery().then(function (data) {
+      state.gallery.images = (data.images || []).filter(function (img) { return IMAGE_RE.test(img.name); });
+      state.gallery.index = data.index || null;
+      state.gallery.loaded = true;
+      renderGallery();
+      return data;
+    }).catch(function (err) {
+      if (els.galleryGrid) {
+        els.galleryGrid.innerHTML = '<p class="sidebar-empty">相册载入失败：' + esc(friendlyError(err)) + '</p>';
+      }
+      toast(friendlyError(err), 'error');
+      return null;
+    }).then(function (data) {
+      state.gallery.loading = false;
+      state.gallery.promise = null;
+      return data;
+    });
+
+    return state.gallery.promise;
+  }
+
+  function gallerySubText() {
+    var parts = ['content/gallery', state.gallery.images.length + ' 张照片'];
+    if (state.gallery.pending.length) {
+      var total = state.gallery.pending.reduce(function (n, img) { return n + (img.size || 0); }, 0);
+      parts.push(state.gallery.pending.length + ' 张待上传 · ' + formatBytes(total));
+    }
+    var deleted = Object.keys(state.gallery.deleted).length;
+    if (deleted) parts.push(deleted + ' 张待删除');
+    return parts.join(' · ');
+  }
+
+  function updateGalleryChrome() {
+    if (els.gallerySub) els.gallerySub.textContent = gallerySubText();
+    if (els.galleryPublishBtn) {
+      var count = state.gallery.pending.length + Object.keys(state.gallery.deleted).length;
+      els.galleryPublishBtn.disabled = count === 0 || state.gallery.processing;
+      els.galleryPublishBtn.textContent = count ? '发布相册变更 (' + count + ')' : '发布相册变更';
+    }
+  }
+
+  function renderGallery() {
+    if (!els.galleryGrid) return;
+    updateGalleryChrome();
+
+    if (!state.gallery.images.length && !state.gallery.pending.length) {
+      els.galleryGrid.innerHTML = '<p class="sidebar-empty">相册还是空的。点「＋ 上传照片」加入第一批。</p>';
+      return;
+    }
+
+    var html = '';
+    state.gallery.images.forEach(function (img) {
+      var marked = !!state.gallery.deleted[img.path];
+      html += '<article class="photo-card' + (marked ? ' is-deleted' : '') + '" data-path="' + esc(img.path) + '">' +
+        '<div class="photo-thumb">' +
+        '<span class="photo-badge' + (marked ? ' is-pending' : '') + '">' +
+        (marked ? '待删除' : '已上传') + '</span>' +
+        '<img alt="' + esc(img.name) + '" data-thumb-path="' + esc(img.path) +
+        '" data-thumb-sha="' + esc(img.sha || '') + '">' +
+        '</div><div class="photo-bar">' +
+        '<span class="photo-name">' + esc(img.name) + '</span>' +
+        '<button class="photo-del' + (marked ? ' is-undo' : '') + '" type="button" data-photo-delete="' +
+        esc(img.path) + '">' + (marked ? '撤销' : '删除') + '</button></div></article>';
+    });
+
+    state.gallery.pending.forEach(function (img) {
+      html += '<article class="photo-card" data-pending="' + esc(img.name) + '">' +
+        '<div class="photo-thumb">' +
+        '<span class="photo-badge is-pending">待上传</span>' +
+        '<img alt="' + esc(img.name) + '" src="' + esc(img.dataUrl) + '">' +
+        '</div><div class="photo-bar">' +
+        '<span class="photo-name">' + esc(img.name) + '</span>' +
+        '<span class="photo-size">' + esc(formatBytes(img.size)) + '</span>' +
+        '<button class="photo-del" type="button" data-photo-remove="' + esc(img.name) +
+        '" aria-label="取消上传">×</button></div></article>';
+    });
+
+    els.galleryGrid.innerHTML = html;
+    observeGalleryThumbs();
+  }
+
+  function loadThumb(node) {
+    if (!node || node.getAttribute('data-thumb-loaded')) return;
+    node.setAttribute('data-thumb-loaded', '1');
+    var path = node.getAttribute('data-thumb-path');
+    var sha = node.getAttribute('data-thumb-sha') || null;
+    if (!path) return;
+    GH.getRawImageUrl(path, sha).then(function (url) {
+      node.src = url;
+      node.classList.add('is-loaded');
+    }).catch(function () {
+      node.classList.add('is-error');
+    });
+  }
+
+  function observeGalleryThumbs() {
+    var nodes = $$('img[data-thumb-path]', els.galleryGrid);
+    if (!nodes.length) return;
+
+    if (state.gallery.observer) {
+      state.gallery.observer.disconnect();
+      state.gallery.observer = null;
+    }
+
+    if (!('IntersectionObserver' in window)) {
+      nodes.forEach(loadThumb);
+      return;
+    }
+
+    state.gallery.observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        loadThumb(entry.target);
+        state.gallery.observer.unobserve(entry.target);
+      });
+    }, { rootMargin: '320px' });
+
+    nodes.forEach(function (node) { state.gallery.observer.observe(node); });
+  }
+
+  function addGalleryFiles(input) {
+    if (!state.current && state.view !== 'gallery') return;
+    var entries = input && input.length && input[0] && input[0].file
+      ? Array.prototype.slice.call(input)
+      : MD.fileListToEntries(input);
+    var images = entries.filter(function (entry) {
+      return MD.isImageFile(entry.path || entry.file.name);
+    });
+
+    if (!images.length) {
+      toast('没有找到图片文件。');
+      return;
+    }
+    if (state.gallery.processing) {
+      toast('上一批照片还在处理中，请稍候。');
+      return;
+    }
+
+    state.gallery.processing = true;
+    updateGalleryChrome();
+
+    var next = computeNextNumber();
+    var index = 0;
+
+    function step() {
+      if (index >= images.length) {
+        state.gallery.processing = false;
+        renderGallery();
+        toast('已加入 ' + images.length + ' 张待上传照片');
+        return;
+      }
+
+      var entry = images[index++];
+      var file = entry.file;
+      var isPng = /^image\/png$/i.test(file.type) || /\.png$/i.test(file.name || '');
+      var name = 'p' + pad2(next++);
+
+      if (els.gallerySub) {
+        els.gallerySub.textContent = '正在剥离 EXIF ' + index + '/' + images.length + '…';
+      }
+
+      MD.stripExif(file, {
+        name: name,
+        mime: isPng ? 'image/png' : 'image/jpeg',
+        quality: 0.92
+      }).then(function (cleaned) {
+        state.gallery.pending.push({
+          name: cleaned.name,
+          base64: cleaned.base64,
+          dataUrl: cleaned.dataUrl,
+          size: cleaned.size,
+          mime: cleaned.mime,
+          source: file.name
+        });
+      }).catch(function (err) {
+        toast('处理失败：' + (file.name || '') + ' · ' + err.message, 'error');
+      }).then(step);
+    }
+
+    step();
+  }
+
+  function publishGallery() {
+    if (state.gallery.processing) return;
+    var pending = state.gallery.pending.slice();
+    var deleted = Object.keys(state.gallery.deleted);
+    if (!pending.length && !deleted.length) {
+      toast('没有需要发布的相册改动。');
+      return;
+    }
+
+    var upserts = pending.map(function (img) {
+      return { path: 'content/gallery/' + img.name, content: img.base64, encoding: 'base64' };
+    });
+    var message = 'gallery: ';
+    var bits = [];
+    if (upserts.length) bits.push('新增 ' + upserts.length + ' 张');
+    if (deleted.length) bits.push('删除 ' + deleted.length + ' 张');
+    message += bits.join('，');
+
+    if (els.galleryPublishBtn) {
+      els.galleryPublishBtn.disabled = true;
+      els.galleryPublishBtn.textContent = '提交中…';
+    }
+
+    GH.commitFiles({
+      message: message,
+      upserts: upserts,
+      deletes: deleted
+    }).then(function () {
+      state.gallery.pending = [];
+      state.gallery.deleted = Object.create(null);
+      toast('相册已提交 · ' + bits.join('，'), 'success');
+      startDeployPolling();
+      return loadGallery();
+    }).catch(function (err) {
+      toast(friendlyError(err), 'error');
+    }).then(function () {
+      updateGalleryChrome();
+    });
+  }
+
+  function handleGalleryClick(event) {
+    var button = event.target.closest ? event.target.closest('button') : null;
+    if (!button) return;
+
+    var deletePath = button.getAttribute('data-photo-delete');
+    if (deletePath) {
+      if (state.gallery.deleted[deletePath]) delete state.gallery.deleted[deletePath];
+      else state.gallery.deleted[deletePath] = true;
+      renderGallery();
+      return;
+    }
+
+    var removeName = button.getAttribute('data-photo-remove');
+    if (removeName) {
+      state.gallery.pending = state.gallery.pending.filter(function (img) { return img.name !== removeName; });
+      renderGallery();
+    }
+  }
+
+  /* ============================================================
+     关于页
+     ============================================================ */
+
+  function loadAbout() {
+    if (!GH || state.about.loading) return state.about.promise || Promise.resolve();
+    state.about.loading = true;
+
+    state.about.promise = GH.getFile(state.about.path).then(function (text) {
+      var parsed = MD.parseFrontMatter(text);
+      state.about.loaded = true;
+      state.about.meta = parsed.meta;
+      state.about.body = parsed.body;
+
+      if (els.aboutTitle) els.aboutTitle.value = parsed.meta.title != null ? String(parsed.meta.title) : '';
+      if (els.aboutGithub) els.aboutGithub.value = parsed.meta.github != null ? String(parsed.meta.github) : '';
+      if (els.aboutInput) els.aboutInput.value = parsed.body;
+      renderAboutPreview();
+      return parsed;
+    }).catch(function (err) {
+      if (err && err.status === 404) {
+        state.about.loaded = true;
+        state.about.meta = {};
+        state.about.body = '';
+        if (els.aboutTitle) els.aboutTitle.value = '';
+        if (els.aboutGithub) els.aboutGithub.value = '';
+        if (els.aboutInput) els.aboutInput.value = '';
+        renderAboutPreview();
+        toast('关于页文件还不存在，保存后会创建。');
+      } else {
+        toast(friendlyError(err), 'error');
+      }
+      return null;
+    }).then(function (result) {
+      state.about.loading = false;
+      state.about.promise = null;
+      return result;
+    });
+
+    return state.about.promise;
+  }
+
+  function renderAboutPreview() {
+    if (!els.aboutPreview || !els.aboutInput) return;
+    try {
+      els.aboutPreview.innerHTML = MD.render(els.aboutInput.value, {
+        resolveImage: function (src) {
+          if (!src) return '';
+          if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|\/|#)/i.test(src)) return src;
+          var clean = cleanRelative(src);
+          var path = 'content/about/' + clean;
+          if (state.about.images[path]) return state.about.images[path];
+          if (!state.about.images['_loading:' + path]) {
+            state.about.images['_loading:' + path] = true;
+            GH.getRawImageUrl(path, null).then(function (url) {
+              state.about.images[path] = url;
+              renderAboutPreview();
+            }).catch(function () {});
+          }
+          return src;
+        }
+      });
+    } catch (err) {
+      els.aboutPreview.innerHTML = '<p class="sidebar-empty">预览失败：' + esc(err.message) + '</p>';
+    }
+  }
+
+  function saveAbout() {
+    if (state.about.loading) return Promise.resolve();
+    var meta = cloneMeta(state.about.meta);
+    var title = els.aboutTitle ? els.aboutTitle.value.trim() : '';
+    var github = els.aboutGithub ? els.aboutGithub.value.trim() : '';
+
+    if (title) meta.title = title;
+    else delete meta.title;
+    if (github) meta.github = github;
+    else delete meta.github;
+
+    var content = MD.buildFrontMatter(meta, els.aboutInput ? els.aboutInput.value : '');
+
+    if (els.saveAboutBtn) {
+      els.saveAboutBtn.disabled = true;
+      els.saveAboutBtn.textContent = '提交中…';
+    }
+
+    return GH.commitFiles({
+      message: 'about: 更新关于页',
+      upserts: [{ path: state.about.path, content: content }]
+    }).then(function () {
+      state.about.meta = meta;
+      state.about.body = els.aboutInput ? els.aboutInput.value : '';
+      toast('关于页已提交', 'success');
+      startDeployPolling();
+    }).catch(function (err) {
+      toast(friendlyError(err), 'error');
+    }).then(function () {
+      if (els.saveAboutBtn) {
+        els.saveAboutBtn.disabled = false;
+        els.saveAboutBtn.textContent = '保存';
+      }
+    });
+  }
+
+  /* ============================================================
+     部署状态
+     ============================================================ */
+
+  function renderDeploy(status) {
+    if (!els.deployPill) return;
+    var label = '部署状态';
+    var cls = 'deploy-pill';
+
+    if (!status) {
+      label = '部署状态不可用';
+      cls += ' is-unknown';
+    } else if (status.state === 'queued') {
+      label = '部署排队中'; cls += ' is-queued';
+    } else if (status.state === 'in_progress') {
+      label = '正在部署'; cls += ' is-running';
+    } else if (status.state === 'success') {
+      label = '已上线'; cls += ' is-success';
+    } else if (status.state === 'failure') {
+      label = '部署失败'; cls += ' is-failure';
+    } else {
+      label = '暂无部署检查'; cls += ' is-unknown';
+    }
+
+    els.deployPill.className = cls;
+    els.deployPill.hidden = false;
+    var text = $('.deploy-text', els.deployPill);
+    if (text) text.textContent = label;
+    els.deployPill.title = label + (status && status.checkedAt ? ' · ' + new Date(status.checkedAt).toLocaleTimeString() : '');
+    els.deployPill.href = status && status.detailsUrl ? status.detailsUrl : '#';
+  }
+
+  function refreshDeploy() {
+    if (!GH || !els.deployPill || els.appView.hidden) return Promise.resolve(null);
+    if (state.deploy.busy && state.deploy.promise) return state.deploy.promise;
+
+    state.deploy.busy = true;
+    state.deploy.promise = GH.checkDeployStatus().then(function (status) {
+      state.deploy.last = status;
+      renderDeploy(status);
+      return status;
+    }).catch(function () {
+      state.deploy.last = null;
+      renderDeploy(null);
+      return null;
+    }).then(function (status) {
+      state.deploy.busy = false;
+      state.deploy.promise = null;
+      return status;
+    });
+
+    return state.deploy.promise;
+  }
+
+  function stopDeployPolling() {
+    if (state.deploy.timer) {
+      window.clearInterval(state.deploy.timer);
+      state.deploy.timer = null;
+    }
+  }
+
+  function startDeployPolling() {
+    stopDeployPolling();
+    state.deploy.startedAt = Date.now();
+    refreshDeploy();
+
+    state.deploy.timer = window.setInterval(function () {
+      if (Date.now() - state.deploy.startedAt > 5 * 60 * 1000) {
+        stopDeployPolling();
+        return;
+      }
+      refreshDeploy().then(function (status) {
+        if (status && (status.state === 'success' || status.state === 'failure')) {
+          stopDeployPolling();
+        }
+      });
+    }, 15000);
+  }
+
+  /* ============================================================
+     事件绑定
+     ============================================================ */
+
+  function bindBase() {
+    on(els.themeToggle, 'click', function () {
+      var current = document.documentElement.getAttribute('data-theme');
+      setTheme(current === 'dark' ? 'light' : 'dark');
+    });
+
+    on(els.logoutBtn, 'click', function () {
+      if (state.dirty || state.gallery.pending.length) {
+        confirmDialog({
+          title: '退出写作台',
+          text: '还有未保存的改动/待上传照片，退出会丢失这些未提交内容。',
+          confirmText: '仍然退出',
+          danger: true
+        }).then(function (ok) { if (ok) doLogout(); });
+      } else {
+        doLogout();
+      }
+    });
+
+    on(els.sidebarToggle, 'click', function () {
+      if (isMobile()) setSidebar(!document.body.classList.contains('sidebar-open'));
+      else {
+        document.body.classList.toggle('sidebar-collapsed');
+        syncSidebarButton();
+      }
+    });
+    on(els.sidebarBackdrop, 'click', function () { setSidebar(false); });
+
+    $$('.tab').forEach(function (tab) {
+      on(tab, 'click', function () { setView(tab.getAttribute('data-view')); });
+    });
+
+    $$('.pane-btn').forEach(function (button) {
+      on(button, 'click', function () {
+        var mode = button.getAttribute('data-pane');
+        if (!els.editorBody || !mode) return;
+        els.editorBody.setAttribute('data-pane-mode', mode);
+        $$('.pane-btn').forEach(function (item) { item.classList.toggle('is-active', item === button); });
+      });
+    });
+
+    $$('.filter-btn').forEach(function (button) {
+      on(button, 'click', function () {
+        state.filter = button.getAttribute('data-filter') || 'all';
+        $$('.filter-btn').forEach(function (item) { item.classList.toggle('is-active', item === button); });
+        renderPostList();
+      });
+    });
+
+    on(els.postSearch, 'input', function () {
+      state.search = els.postSearch.value || '';
+      renderPostList();
+    });
+
+    on(els.postList, 'click', function (event) {
+      var item = event.target.closest ? event.target.closest('[data-slug]') : null;
+      if (item) selectPost(item.getAttribute('data-slug'));
+    });
+
+    on(els.newPostBtn, 'click', function () {
+      guardDirty().then(function (ok) { if (ok) createNewPost(); });
+    });
+
+    on(els.deployPill, 'click', function (event) {
+      var href = els.deployPill.getAttribute('href');
+      if (!href || href === '#' || href === window.location.href + '#') {
+        event.preventDefault();
+        refreshDeploy();
+      } else {
+        refreshDeploy();
+      }
+    });
+
+    window.addEventListener('resize', function () {
+      if (!isMobile()) {
+        document.body.classList.remove('sidebar-open');
+        if (els.sidebarBackdrop) els.sidebarBackdrop.hidden = true;
+      }
+      syncSidebarButton();
+    });
+
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') setSidebar(false);
+      if ((event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() === 's') {
+        if (els.appView.hidden) return;
+        event.preventDefault();
+        if (state.view === 'posts') savePost();
+        else if (state.view === 'about') saveAbout();
+      }
+    });
+
+    window.addEventListener('beforeunload', function (event) {
+      if (state.dirty || state.gallery.pending.length) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    });
+  }
+
+  function bindLogin() {
+    on(els.loginForm, 'submit', function (event) {
+      event.preventDefault();
+      var token = els.tokenInput ? els.tokenInput.value.trim() : '';
+      if (!token) {
+        if (els.loginError) {
+          els.loginError.textContent = '请先粘贴 GitHub Token。';
+          els.loginError.hidden = false;
+        }
+        if (els.tokenInput) els.tokenInput.focus();
+        return;
+      }
+      loginWithToken(token);
+    });
+
+    on(els.tokenToggle, 'click', function () {
+      if (!els.tokenInput) return;
+      var reveal = els.tokenInput.type === 'password';
+      els.tokenInput.type = reveal ? 'text' : 'password';
+      els.tokenToggle.textContent = reveal ? '隐藏' : '显示';
+      els.tokenToggle.setAttribute('aria-label', reveal ? '隐藏 Token' : '显示 Token');
+    });
+  }
+
+  function bindEditor() {
+    [els.fieldTitle, els.fieldDescription, els.fieldDate, els.fieldDraft, els.fieldTags].forEach(function (field) {
+      if (!field) return;
+      var eventName = field.type === 'checkbox' ? 'change' : 'input';
+      on(field, eventName, function () { markDirty(); });
+    });
+
+    on(els.fieldSlug, 'input', function () {
+      markDirty();
+      updateSlugLabel();
+    });
+    on(els.fieldSlug, 'blur', function () {
+      if (!state.current || state.current.mode !== 'new') return;
+      els.fieldSlug.value = slugify(els.fieldSlug.value) || state.current.slug;
+      updateSlugLabel();
+    });
+
+    on(els.editorInput, 'input', function () {
+      markDirty();
+      schedulePreview(140);
+    });
+    on(els.editorInput, 'paste', handlePaste);
+    on(els.editorInput, 'keydown', function (event) {
+      if (event.key === 'Tab') {
+        event.preventDefault();
+        insertAt(els.editorInput.selectionStart, els.editorInput.selectionEnd, '  ');
+      }
+    });
+
+    on(els.savePostBtn, 'click', savePost);
+    on(els.deletePostBtn, 'click', deletePost);
+    on(els.attachmentBar, 'click', handleAttachmentClick);
+
+    on(els.insertImageBtn, 'click', function () {
+      if (!state.current) {
+        toast('请先新建或选择一篇文章。');
+        return;
+      }
+      if (els.postImageInput) els.postImageInput.click();
+    });
+    on(els.postImageInput, 'change', function () {
+      handlePickedImages(els.postImageInput.files);
+      els.postImageInput.value = '';
+    });
+
+    on(els.cleanEscapesBtn, 'click', function () {
+      if (!state.current || !els.editorInput) return;
+      var before = els.editorInput.value;
+      var after = MD.cleanPastedEscapes(before);
+      if (after === before) {
+        toast('没有检测到需要清理的转义。');
+        return;
+      }
+      els.editorInput.value = after;
+      markDirty();
+      schedulePreview(0);
+      toast('已清理粘贴转义');
+    });
+
+    on(els.importMdBtn, 'click', openImportDialog);
+  }
+
+  function bindGallery() {
+    on(els.galleryUploadBtn, 'click', function () { els.galleryFileInput.click(); });
+    on(els.galleryFileInput, 'change', function () {
+      addGalleryFiles(els.galleryFileInput.files);
+      els.galleryFileInput.value = '';
+    });
+    on(els.galleryPublishBtn, 'click', publishGallery);
+    on(els.galleryGrid, 'click', handleGalleryClick);
+
+    var section = $id('view-gallery');
+    var dragDepth = 0;
+    if (section) {
+      ['dragenter', 'dragover'].forEach(function (type) {
+        on(section, type, function (event) {
+          event.preventDefault();
+          dragDepth++;
+          if (els.galleryDrop) els.galleryDrop.hidden = false;
+        });
+      });
+      on(section, 'dragleave', function () {
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (!dragDepth && els.galleryDrop) els.galleryDrop.hidden = true;
+      });
+      on(section, 'drop', function (event) {
+        event.preventDefault();
+        dragDepth = 0;
+        if (els.galleryDrop) els.galleryDrop.hidden = true;
+        MD.filesFromDataTransfer(event.dataTransfer).then(function (entries) {
+          addGalleryFiles(entries);
+        }).catch(function (err) {
+          toast('拖入失败：' + err.message, 'error');
+        });
+      });
+    }
+  }
+
+  function bindAbout() {
+    on(els.aboutInput, 'input', function () {
+      window.clearTimeout(state.about.previewTimer);
+      state.about.previewTimer = window.setTimeout(renderAboutPreview, 120);
+    });
+    on(els.saveAboutBtn, 'click', saveAbout);
+  }
+
+  /* ============================================================
+     启动
+     ============================================================ */
+
+  function boot() {
+    cacheElements();
+    if (!GH || !MD) {
+      showLogin('脚本未完整加载，请刷新页面。');
+      return;
+    }
+
+    bindBase();
+    bindLogin();
+    bindEditor();
+    bindGallery();
+    bindAbout();
+    syncSidebarButton();
+    emptyEditor('登录后载入文章…');
+
+    var token = GH.getToken();
+    if (token) loginWithToken(token, true);
+    else showLogin('');
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
