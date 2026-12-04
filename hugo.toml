@@ -29,6 +29,12 @@ enableRobotsTXT = true
 [markup.goldmark.renderer]
   unsafe = false
 
+# 文章目录：作者常用 h2/h3/h4，目录只收这三层
+[markup.tableOfContents]
+  startLevel = 2
+  endLevel = 4
+  ordered = false
+
 [markup.highlight]
   style = 'solarized-light'
   noClasses = false

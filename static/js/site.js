@@ -73,6 +73,14 @@
     });
   });
 
+  /* 回到顶部：按钮在 single.html 里，JS 只负责平滑回顶 */
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest ? e.target.closest('.to-top') : null;
+    if (!btn) return;
+    e.preventDefault();
+    window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+  });
+
   /* ---------- 滚动效果：一条 rAF 循环，先读完再写 ---------- */
   var scrollQueued = false;
   function onScroll() {
@@ -118,6 +126,8 @@
       if (headGlass) headGlass.classList.toggle('is-on', stuck);
     }
     if (post) paintProgress(postP);
+    var toTop = document.querySelector('.to-top');
+    if (toTop) toTop.classList.toggle('is-visible', y > window.innerHeight * 1.2);
   }
 
   /* ---------- 页头毛玻璃：满幅固定条，高度跟页头一致 ---------- */
@@ -253,31 +263,103 @@
     document.body.removeChild(ta);
   }
 
-  /* ---------- 相册灯箱（按需初始化，换页销毁旧实例） ---------- */
-  var lightbox = null;
+  /* ---------- 灯箱：相册 + 文章截图共用同一套按需加载逻辑 ---------- */
+  var lightboxes = [];
+  var lightboxSeq = 0;
+
+  function destroyLightboxes() {
+    for (var i = 0; i < lightboxes.length; i++) {
+      try { lightboxes[i].destroy(); } catch (err) {}
+    }
+    lightboxes = [];
+  }
+
   function initLightbox() {
-    if (lightbox) { lightbox.destroy(); lightbox = null; }
+    var seq = ++lightboxSeq;
+    destroyLightboxes();
+
     var gallery = document.querySelector('.plates');
-    if (!gallery) return;
+    var prose = document.querySelector('.prose');
+    var hasProseImages = !!(prose && prose.querySelector('a.prose-img-link'));
+    if (!gallery && !hasProseImages) return;
+
     if (!document.querySelector('link[href*="photoswipe.css"]')) {
       var l = document.createElement('link');
       l.rel = 'stylesheet';
       l.href = '/vendor/photoswipe.css';
       document.head.appendChild(l);
     }
+
     import('/vendor/photoswipe-lightbox.esm.js').then(function (mod) {
+      // 换页很快时，旧的 import 可能晚到：序号变了就放弃，别挂到已移除的节点上
+      if (seq !== lightboxSeq) return;
       var PhotoSwipeLightbox = mod.default;
-      lightbox = new PhotoSwipeLightbox({
-        gallery: '.plates',
-        children: 'a.plate-link',
-        pswpModule: function () { return import('/vendor/photoswipe.esm.js'); },
-        bgOpacity: 0.97,
-        // 从缩略图位置放大展开 / 收回（减弱动效时退回淡入）
-        showHideAnimationType: motion('zoomLightbox') ? 'zoom' : 'fade',
-        loop: true
-      });
-      lightbox.init();
+
+      function mount(opts) {
+        var lb = new PhotoSwipeLightbox(Object.assign({
+          pswpModule: function () { return import('/vendor/photoswipe.esm.js'); },
+          bgOpacity: 0.97,
+          // 从缩略图位置放大展开 / 收回（减弱动效时退回淡入）
+          showHideAnimationType: motion('zoomLightbox') ? 'zoom' : 'fade',
+          loop: true
+        }, opts));
+        lb.init();
+        lightboxes.push(lb);
+      }
+
+      if (gallery && document.contains(gallery)) {
+        mount({ gallery: '.plates', children: 'a.plate-link' });
+      }
+      if (hasProseImages && prose && document.contains(prose)) {
+        mount({ gallery: '.prose', children: 'a.prose-img-link' });
+      }
     }).catch(function (err) { console.error('lightbox init failed', err); });
+  }
+
+  /* ---------- 文章目录：宽屏自动展开 + IntersectionObserver 高亮 ---------- */
+  var tocObserver = null;
+
+  function syncTocOpen() {
+    var box = document.querySelector('.post-toc .toc-box');
+    if (!box) return;
+    var wide = window.matchMedia && window.matchMedia('(min-width: 1280px)').matches;
+    // 只跨断点改一次，用户手动收起后不在同一宽度下强行弹开
+    if (box.dataset.tocWide === String(wide)) return;
+    box.dataset.tocWide = String(wide);
+    box.open = !!wide;
+  }
+
+  function initToc() {
+    if (tocObserver) { tocObserver.disconnect(); tocObserver = null; }
+    var box = document.querySelector('.post-toc .toc-box');
+    if (!box) return;
+
+    syncTocOpen();
+
+    var links = {};
+    var anchors = document.querySelectorAll('.post-toc a[href^="#"]');
+    for (var i = 0; i < anchors.length; i++) {
+      var slug = '';
+      try { slug = decodeURIComponent(anchors[i].getAttribute('href').slice(1)); } catch (err) {}
+      if (slug) links[slug] = anchors[i];
+    }
+
+    if (!('IntersectionObserver' in window)) return;
+    tocObserver = new IntersectionObserver(function (list) {
+      for (var j = 0; j < list.length; j++) {
+        if (!list[j].isIntersecting) continue;
+        var link = links[list[j].target.id];
+        if (!link) continue;
+        var active = box.querySelectorAll('a.is-active');
+        for (var k = 0; k < active.length; k++) active[k].classList.remove('is-active');
+        link.classList.add('is-active');
+      }
+    }, { rootMargin: '-18% 0px -68% 0px', threshold: 0 });
+
+    Object.keys(links).forEach(function (slug) {
+      var heading = document.getElementById(slug);
+      if (heading) tocObserver.observe(heading);
+    });
   }
 
   /* ---------- 同步 <head> 里的 meta（swup 只更新 title） ---------- */
@@ -340,6 +422,7 @@
     syncBodyClass();
     addCopyButtons();
     initLightbox();
+    initToc();
     ensureHeadGlass();
     watchHead();
     ensureProgressBar();
@@ -351,7 +434,7 @@
 
   /* ---------- 启动 ---------- */
   window.addEventListener('scroll', onScroll, { passive: true });
-  window.addEventListener('resize', function () { ensureHeadGlass(); onScroll(); });
+  window.addEventListener('resize', function () { ensureHeadGlass(); syncTocOpen(); onScroll(); });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(ensureHeadGlass);
 
   if (window.Swup) {

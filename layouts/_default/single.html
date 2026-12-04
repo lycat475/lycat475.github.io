@@ -1,6 +1,10 @@
 {{ define "main" }}
 {{ $chars := .Content | plainify | countrunes }}
-<article class="post">
+{{/* 目录只在文章页、且至少 3 个章节时出现；不足 3 个的短文不摆空目录 */}}
+{{ $toc := "" }}
+{{ if eq .Section "posts" }}{{ $toc = printf "%s" .TableOfContents }}{{ end }}
+{{ $hasToc := and (eq .Section "posts") (ge (strings.Count "<a href=\"#" $toc) 3) }}
+<article class="post{{ if $hasToc }} post-has-toc{{ end }}">
   <header class="post-head">
     <h1>{{ .Title }}</h1>
     {{ with .Description }}<p class="post-lede">{{ . }}</p>{{ end }}
@@ -12,14 +16,28 @@
     </p>
     {{ end }}
   </header>
-  <div class="prose">
-    {{ .Content }}
+  <div class="post-body">
+    {{ if $hasToc }}
+    <aside class="post-toc" aria-label="文章目录">
+      <details class="toc-box">
+        <summary class="toc-summary">目录</summary>
+        {{ $toc | safeHTML }}
+      </details>
+    </aside>
+    {{ end }}
+    <div class="post-main">
+      <div class="prose">
+        {{ .Content }}
+      </div>
+      {{ with .Params.github }}
+      <p class="page-cta"><a class="btn" href="{{ . }}" rel="me noopener" target="_blank">GitHub ↗</a></p>
+      {{ end }}
+      {{ if eq .Section "posts" }}{{ partial "sign.html" . }}{{ end }}
+    </div>
   </div>
-  {{ with .Params.github }}
-  <p class="page-cta"><a class="btn" href="{{ . }}" rel="me noopener" target="_blank">GitHub ↗</a></p>
-  {{ end }}
-  {{ if eq .Section "posts" }}{{ partial "sign.html" . }}{{ end }}
 </article>
+
+{{ if eq .Section "posts" }}<button class="to-top" type="button" aria-label="回到顶部">↑ 回到顶部</button>{{ end }}
 
 {{ if and (eq .Section "posts") (or .PrevInSection .NextInSection) }}
 <nav class="post-nav">
