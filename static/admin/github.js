@@ -144,17 +144,17 @@
   function setToken(token, sessionOnly) {
     var t = String(token == null ? '' : token).trim();
     if (!t) throw new Error('Token 不能为空');
-    try {
-      if (sessionOnly) {
+    if (sessionOnly) {
+      try {
         global.sessionStorage.setItem(TOKEN_KEY, t);
-        global.localStorage.removeItem(TOKEN_KEY);
-      } else {
-        global.localStorage.setItem(TOKEN_KEY, t);
-        global.sessionStorage.removeItem(TOKEN_KEY);
+      } catch (e) {
+        // 严禁静默降级写 localStorage，避免「仅本次会话」的 Token 被持久化泄露。
+        throw new Error('当前浏览器禁用了 sessionStorage，无法仅本次会话保存 Token（已取消持久化以防泄露）');
       }
-    } catch (e) {
-      // sessionStorage 不可用时退回 localStorage，保证仍能登录。
+      try { global.localStorage.removeItem(TOKEN_KEY); } catch (e2) { /* 清理失败不影响本次会话登录 */ }
+    } else {
       global.localStorage.setItem(TOKEN_KEY, t);
+      try { global.sessionStorage.removeItem(TOKEN_KEY); } catch (e3) { /* 清理失败不影响持久化登录 */ }
     }
     return t;
   }
@@ -364,7 +364,7 @@
   }
 
   function parseFrontMatter(text) {
-    var meta = {};
+    var meta = Object.create(null);
     var m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(String(text || ''));
     if (!m) return meta;
 
@@ -372,6 +372,7 @@
       var kv = /^([A-Za-z0-9_-]+)\s*:\s*(.*)$/.exec(line);
       if (!kv) return;
       var key = kv[1];
+      if (key === '__proto__' || key === 'prototype' || key === 'constructor') return;
       var raw = kv[2].trim();
 
       if (raw === 'true') { meta[key] = true; return; }
@@ -580,10 +581,25 @@
       if (segments[i] === '' || segments[i] === '.' || segments[i] === '..') {
         throw new Error('文件路径包含非法路径段');
       }
+      if (segments[i].charAt(0) === '.') {
+        throw new Error('文件路径不能包含隐藏文件或隐藏目录');
+      }
     }
 
-    if (/^content\/posts\/[A-Za-z0-9\u4e00-\u9fa5._-]+\/.+$/.test(p)) return p;
-    if (/^content\/gallery\/[^/]+$/.test(p)) return p;
+    var postMatch = /^content\/posts\/[A-Za-z0-9\u4e00-\u9fa5_-][A-Za-z0-9\u4e00-\u9fa5._-]*\/(.+)$/.exec(p);
+    if (postMatch) {
+      var rel = postMatch[1];
+      if (rel === 'index.md' || IMAGE_RE.test(rel)) return p;
+      throw new Error('文章目录只允许 index.md 或图片文件：' + p);
+    }
+
+    var galleryMatch = /^content\/gallery\/([^/]+)$/.exec(p);
+    if (galleryMatch) {
+      var name = galleryMatch[1];
+      if (name === '_index.md' || IMAGE_RE.test(name)) return p;
+      throw new Error('相册目录只允许 _index.md 或图片文件：' + p);
+    }
+
     if (p === 'content/about/index.md') return p;
     throw new Error('拒绝提交白名单之外的路径：' + p);
   }

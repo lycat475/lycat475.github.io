@@ -72,6 +72,7 @@
 
     modal: null,
     toastTimer: null,
+    toastHideTimer: null,
     legacyToken: null
   };
 
@@ -157,9 +158,10 @@
     els.toast.hidden = false;
     window.requestAnimationFrame(function () { els.toast.classList.add('is-visible'); });
     window.clearTimeout(state.toastTimer);
+    window.clearTimeout(state.toastHideTimer);
     state.toastTimer = window.setTimeout(function () {
       els.toast.classList.remove('is-visible');
-      window.setTimeout(function () { els.toast.hidden = true; }, 220);
+      state.toastHideTimer = window.setTimeout(function () { els.toast.hidden = true; }, 220);
     }, type === 'error' ? 4200 : 3000);
   }
 
@@ -323,17 +325,96 @@
     });
   }
 
+  var themeCurrent = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+
   function applyTheme(theme) {
-    document.documentElement.setAttribute('data-theme', theme);
-    try { localStorage.setItem('theme', theme); } catch (e) {}
+    themeCurrent = theme === 'dark' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', themeCurrent);
+    try { localStorage.setItem('theme', themeCurrent); } catch (e) {}
     syncThemeButtons();
   }
 
-  var themeVTToken = 0;
+  /* 三套配色：暖纸·砖红（默认）→ 素宣·青瓷 → 冷白·石板蓝 */
+  var PALETTE_ORDER = ['warm', 'celadon', 'slate'];
+  var PALETTE_NAMES = { warm: '暖纸·砖红', celadon: '素宣·青瓷', slate: '冷白·石板蓝' };
+
+  function currentPalette() {
+    var p = document.documentElement.getAttribute('data-palette');
+    return (p === 'celadon' || p === 'slate') ? p : 'warm';
+  }
+  var paletteCurrent = currentPalette();
+
+  function syncPaletteButtons() {
+    var label = '配色：' + PALETTE_NAMES[currentPalette()] + '（点击切换）';
+    $$('.palette-toggle').forEach(function (btn) {
+      btn.setAttribute('aria-label', label);
+      btn.removeAttribute('title');
+    });
+  }
+
+  function applyPalette(next) {
+    paletteCurrent = next;
+    if (next === 'warm') document.documentElement.removeAttribute('data-palette');
+    else document.documentElement.setAttribute('data-palette', next);
+    try { localStorage.setItem('palette', next); } catch (e) {}
+    syncPaletteButtons();
+  }
+
+  var vtToken = 0;
+
+  // 明暗/三色共用一个过渡令牌，任一时刻只让最后一次切换落状态并收尾。
+  function settleThemePalette() {
+    if (document.documentElement.getAttribute('data-theme') !== themeCurrent) applyTheme(themeCurrent);
+    if (currentPalette() !== paletteCurrent) applyPalette(paletteCurrent);
+  }
+
+  function cyclePalette(btn) {
+    var root = document.documentElement;
+    var cur = paletteCurrent;
+    var next = PALETTE_ORDER[(PALETTE_ORDER.indexOf(cur) + 1) % PALETTE_ORDER.length];
+    paletteCurrent = next;
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (!document.startViewTransition || reduce || !btn) {
+      applyPalette(next);
+      return;
+    }
+
+    // 与主题切换一致：圆心 = 小色点中心，半径 = 到视口最远角
+    var r = btn.getBoundingClientRect();
+    var x = r.left + r.width / 2;
+    var y = r.top + r.height / 2;
+    var far = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+    root.style.setProperty('--vt-x', x + 'px');
+    root.style.setProperty('--vt-y', y + 'px');
+    root.style.setProperty('--vt-r', Math.ceil(far) + 'px');
+
+    var token = ++vtToken;
+    root.classList.add('theme-vt');
+    try {
+      var vt = document.startViewTransition(function () {
+        // 连点或明暗/三色混点时只让最后一次过渡写状态。
+        if (token === vtToken) applyPalette(paletteCurrent);
+      });
+      if (vt.ready && vt.ready.catch) vt.ready.catch(function () {});
+      var done = function () {
+        if (token !== vtToken) return;
+        // 极端连点时浏览器可能跳过过渡回调，这里兜底把明暗与配色都落稳。
+        settleThemePalette();
+        root.classList.remove('theme-vt');
+      };
+      vt.finished.then(done, done);
+    } catch (err) {
+      root.classList.remove('theme-vt');
+      settleThemePalette();
+    }
+  }
 
   function toggleTheme(btn) {
     var root = document.documentElement;
-    var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    var next = themeCurrent === 'dark' ? 'light' : 'dark';
+    // 先翻转目标状态：连点时后续点击基于最新意图计算，不会被旧过渡覆盖。
+    themeCurrent = next;
     var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     if (!document.startViewTransition || reduce || !btn) {
@@ -350,21 +431,24 @@
     root.style.setProperty('--vt-y', y + 'px');
     root.style.setProperty('--vt-r', Math.ceil(far) + 'px');
 
-    var token = ++themeVTToken;
+    var token = ++vtToken;
     root.classList.add('theme-vt');
     try {
-      var vt = document.startViewTransition(function () { applyTheme(next); });
+      var vt = document.startViewTransition(function () {
+        if (token === vtToken) applyTheme(themeCurrent);
+      });
       // 连点时浏览器会跳过上一次过渡，ready 的 reject 不接住会在控制台留下 AbortError。
       if (vt.ready && vt.ready.catch) vt.ready.catch(function () {});
       var done = function () {
         // 只让最后一次切换清掉标记：连点时前一次结束不会打断后一次动画。
-        if (token !== themeVTToken) return;
+        if (token !== vtToken) return;
+        settleThemePalette();
         root.classList.remove('theme-vt');
       };
       vt.finished.then(done, done);
     } catch (err) {
       root.classList.remove('theme-vt');
-      applyTheme(next);
+      settleThemePalette();
     }
   }
 
@@ -387,8 +471,39 @@
     });
   }
 
+  function bindPaletteToggle() {
+    document.addEventListener('click', function (event) {
+      var btn = event.target.closest ? event.target.closest('.palette-toggle') : null;
+      // 过渡快照层会吃掉点击：坐标落在小色点上时照常循环。
+      if (!btn && event.target === document.documentElement && document.documentElement.classList.contains('theme-vt')) {
+        var toggles = $$('.palette-toggle');
+        for (var i = 0; i < toggles.length; i++) {
+          var br = toggles[i].getBoundingClientRect();
+          if (br.width && event.clientX >= br.left && event.clientX <= br.right &&
+              event.clientY >= br.top && event.clientY <= br.bottom) {
+            btn = toggles[i];
+            break;
+          }
+        }
+      }
+      if (btn) cyclePalette(btn);
+    });
+  }
+
   function isMobile() {
     return window.matchMedia && window.matchMedia('(max-width: 840px)').matches;
+  }
+
+  function syncResponsivePane() {
+    if (!els.editorBody) return;
+    // 移动端 split 按钮被隐藏，默认 split 会让编辑/预览都不高亮，自动落到 edit。
+    if (isMobile() && els.editorBody.getAttribute('data-pane-mode') === 'split') {
+      els.editorBody.setAttribute('data-pane-mode', 'edit');
+    }
+    var mode = els.editorBody.getAttribute('data-pane-mode') || 'split';
+    $$('.post-pane-switch .pane-btn').forEach(function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-pane') === mode);
+    });
   }
 
   function syncSidebarButton() {
@@ -2574,7 +2689,38 @@
 
   function bindBase() {
     bindThemeToggle();
+    bindPaletteToggle();
     syncThemeButtons();
+    syncPaletteButtons();
+
+    // 跨标签同步明暗与配色：只同步本地 UI，不回写 localStorage。
+    window.addEventListener('storage', function (event) {
+      if (event.key === 'theme') {
+        themeCurrent = event.newValue === 'dark' ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', themeCurrent);
+        syncThemeButtons();
+      } else if (event.key === 'palette') {
+        paletteCurrent = (event.newValue === 'celadon' || event.newValue === 'slate') ? event.newValue : 'warm';
+        if (paletteCurrent === 'warm') document.documentElement.removeAttribute('data-palette');
+        else document.documentElement.setAttribute('data-palette', paletteCurrent);
+        syncPaletteButtons();
+      }
+    });
+
+    // 未手动选择过主题时跟随系统明暗变化，且不写 localStorage。
+    var schemeQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    if (schemeQuery) {
+      var onSchemeChange = function (event) {
+        var stored = null;
+        try { stored = localStorage.getItem('theme'); } catch (e) {}
+        if (stored) return;
+        themeCurrent = event.matches ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', themeCurrent);
+        syncThemeButtons();
+      };
+      if (schemeQuery.addEventListener) schemeQuery.addEventListener('change', onSchemeChange);
+      else if (schemeQuery.addListener) schemeQuery.addListener(onSchemeChange);
+    }
 
     on(els.logoutBtn, 'click', function () {
       if (state.dirty || state.gallery.pending.length) {
@@ -2602,12 +2748,12 @@
       on(tab, 'click', function () { setView(tab.getAttribute('data-view')); });
     });
 
-    $$('.pane-btn').forEach(function (button) {
+    $$('.post-pane-switch .pane-btn').forEach(function (button) {
       on(button, 'click', function () {
         var mode = button.getAttribute('data-pane');
         if (!els.editorBody || !mode) return;
         els.editorBody.setAttribute('data-pane-mode', mode);
-        $$('.pane-btn').forEach(function (item) { item.classList.toggle('is-active', item === button); });
+        $$('.post-pane-switch .pane-btn').forEach(function (item) { item.classList.toggle('is-active', item === button); });
       });
     });
 
@@ -2649,7 +2795,10 @@
         if (els.sidebarBackdrop) els.sidebarBackdrop.hidden = true;
       }
       syncSidebarButton();
+      syncResponsivePane();
     });
+
+    syncResponsivePane();
 
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape') {
@@ -2819,6 +2968,23 @@
       state.about.previewTimer = window.setTimeout(renderAboutPreview, 120);
     });
     on(els.saveAboutBtn, 'click', saveAbout);
+
+    // 手机端「关于」页编辑/预览切换。
+    var aboutLayout = document.querySelector('#view-about .about-layout');
+    var aboutSwitch = document.querySelector('.about-pane-switch');
+    if (aboutSwitch) {
+      on(aboutSwitch, 'click', function (event) {
+        var button = event.target.closest ? event.target.closest('[data-about-pane]') : null;
+        if (!button || !aboutLayout) return;
+        var mode = button.getAttribute('data-about-pane');
+        if (mode !== 'edit' && mode !== 'preview') return;
+        aboutLayout.setAttribute('data-about-pane', mode);
+        $$('.about-pane-switch .pane-btn').forEach(function (item) {
+          item.classList.toggle('is-active', item.getAttribute('data-about-pane') === mode);
+        });
+        if (mode === 'preview') renderAboutPreview();
+      });
+    }
   }
 
   /* ============================================================

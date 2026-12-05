@@ -143,7 +143,8 @@ html:not(.js-motion) .site-head { background: var(--paper); }
 @media (max-width: 380px) {
   .site-head { flex-wrap: wrap; row-gap: .45rem; }
   .site-nav { width: 100%; }
-  .site-nav .theme-toggle { margin-left: auto; }
+  .site-nav .palette-toggle { margin-left: auto; margin-right: -.4rem; padding-left: 0; border-left: 0; }
+  .site-nav .theme-toggle { margin-left: 0; }
 }
 
 /* ---------- 报头：满幅大图 + 压字 ---------- */
@@ -350,7 +351,7 @@ html:not(.js-motion) .site-head { background: var(--paper); }
 }
 .meta-sep { opacity: .45; margin: 0 .15rem; }
 
-.prose { max-width: 100%; }
+.prose { max-width: 100%; overflow-wrap: break-word; }
 .prose > * { margin: 0; }
 .prose > * + * { margin-top: 1.3em; }
 .prose p + p { margin-top: 1.3em; }
@@ -361,6 +362,8 @@ html:not(.js-motion) .site-head { background: var(--paper); }
 }
 .prose h3 { font-size: 1.24em; font-weight: 600; letter-spacing: .02em; margin-top: 2.1em; margin-bottom: .5em; }
 .prose h4 { font-size: 1.06em; font-weight: 600; margin-top: 1.7em; margin-bottom: .4em; }
+.prose :is(h2, h3, h4, h5, h6, [id]),
+.prose .footnotes li[id] { scroll-margin-top: calc(var(--head-h, 5rem) + .9rem); }
 .prose a {
   color: var(--accent); text-decoration: underline;
   text-underline-offset: 3px; text-decoration-thickness: 1px;
@@ -397,19 +400,176 @@ html:not(.js-motion) .site-head { background: var(--paper); }
   background: var(--paper-2);
   padding: .1em .34em;
   border-radius: 2px;
+  overflow-wrap: anywhere;
 }
 /* Chroma 走 class（noClasses=false），底色由这里统一成纸色 */
 .prose pre {
   background: var(--paper-2);
   border: 1px solid var(--rule);
+  border-left: 2px solid var(--rule);
   padding: 1rem 1.1rem;
+  max-width: 100%;
   overflow-x: auto;
   line-height: 1.7;
   font-size: .84rem;
   border-radius: 2px;
 }
-.prose pre code { background: none; padding: 0; font-size: inherit; }
-.prose table { border-collapse: collapse; width: 100%; font-size: .88rem; }
+.prose pre code { background: none; padding: 0; font-size: inherit; overflow-wrap: normal; word-break: normal; }
+
+/* ---------- 代码高亮：暖纸复古（低饱和，印刷感） ---------- */
+/* 亮色：暖褐为骨，砖红关键、橄榄字符串、赭石数字、灰棕注释 */
+.prose .chroma { color: #51463b; }
+.prose .chroma .k,
+.prose .chroma .kc,
+.prose .chroma .kd,
+.prose .chroma .kn,
+.prose .chroma .kp,
+.prose .chroma .kr,
+.prose .chroma .kt { color: #9a4a35; }
+.prose .chroma .l,
+.prose .chroma .ld,
+.prose .chroma .s,
+.prose .chroma .sa,
+.prose .chroma .sb,
+.prose .chroma .sc,
+.prose .chroma .dl,
+.prose .chroma .sd,
+.prose .chroma .s2,
+.prose .chroma .se,
+.prose .chroma .sh,
+.prose .chroma .si,
+.prose .chroma .sx,
+.prose .chroma .sr,
+.prose .chroma .s1,
+.prose .chroma .ss { color: #5c6b3f; }
+.prose .chroma .m,
+.prose .chroma .mb,
+.prose .chroma .mf,
+.prose .chroma .mh,
+.prose .chroma .mi,
+.prose .chroma .il,
+.prose .chroma .mo { color: #8a5a2b; }
+.prose .chroma .c,
+.prose .chroma .ch,
+.prose .chroma .cm,
+.prose .chroma .c1,
+.prose .chroma .cs,
+.prose .chroma .cp,
+.prose .chroma .cpf { color: #8a7a66; font-style: italic; }
+.prose .chroma .nf,
+.prose .chroma .fm,
+.prose .chroma .nc,
+.prose .chroma .nd { color: #4c5a6b; }
+.prose .chroma .nt { color: #8f4a38; }
+.prose .chroma .na,
+.prose .chroma .py { color: #7a5a35; }
+.prose .chroma .nb,
+.prose .chroma .bp { color: #7d6238; }
+.prose .chroma .n,
+.prose .chroma .nx,
+.prose .chroma .nl,
+.prose .chroma .nn,
+.prose .chroma .no,
+.prose .chroma .ne,
+.prose .chroma .ni,
+.prose .chroma .nv,
+.prose .chroma .vc,
+.prose .chroma .vg,
+.prose .chroma .vi,
+.prose .chroma .vm { color: #6b5844; }
+.prose .chroma .o,
+.prose .chroma .ow,
+.prose .chroma .or { color: #8a7864; }
+.prose .chroma .p { color: #7d6d5b; }
+.prose .chroma .gd,
+.prose .chroma .gr { color: #9a4a35; }
+.prose .chroma .gi { color: #5c6b3f; }
+.prose .chroma .gh,
+.prose .chroma .gu { color: #4c5a6b; }
+.prose .chroma .gs { font-weight: 600; }
+.prose .chroma .ge { font-style: italic; }
+.prose .chroma .hl { background-color: color-mix(in srgb, var(--accent) 8%, transparent); }
+
+/* 暗色：同色相降明提亮，避免荧光 */
+:root[data-theme="dark"] .prose pre { background: var(--paper-2); }
+:root[data-theme="dark"] .prose .chroma { color: #c9bfae; }
+:root[data-theme="dark"] .prose .chroma .k,
+:root[data-theme="dark"] .prose .chroma .kc,
+:root[data-theme="dark"] .prose .chroma .kd,
+:root[data-theme="dark"] .prose .chroma .kn,
+:root[data-theme="dark"] .prose .chroma .kp,
+:root[data-theme="dark"] .prose .chroma .kr,
+:root[data-theme="dark"] .prose .chroma .kt { color: #d08a70; }
+:root[data-theme="dark"] .prose .chroma .l,
+:root[data-theme="dark"] .prose .chroma .ld,
+:root[data-theme="dark"] .prose .chroma .s,
+:root[data-theme="dark"] .prose .chroma .sa,
+:root[data-theme="dark"] .prose .chroma .sb,
+:root[data-theme="dark"] .prose .chroma .sc,
+:root[data-theme="dark"] .prose .chroma .dl,
+:root[data-theme="dark"] .prose .chroma .sd,
+:root[data-theme="dark"] .prose .chroma .s2,
+:root[data-theme="dark"] .prose .chroma .se,
+:root[data-theme="dark"] .prose .chroma .sh,
+:root[data-theme="dark"] .prose .chroma .si,
+:root[data-theme="dark"] .prose .chroma .sx,
+:root[data-theme="dark"] .prose .chroma .sr,
+:root[data-theme="dark"] .prose .chroma .s1,
+:root[data-theme="dark"] .prose .chroma .ss { color: #a9b782; }
+:root[data-theme="dark"] .prose .chroma .m,
+:root[data-theme="dark"] .prose .chroma .mb,
+:root[data-theme="dark"] .prose .chroma .mf,
+:root[data-theme="dark"] .prose .chroma .mh,
+:root[data-theme="dark"] .prose .chroma .mi,
+:root[data-theme="dark"] .prose .chroma .il,
+:root[data-theme="dark"] .prose .chroma .mo { color: #c9a06b; }
+:root[data-theme="dark"] .prose .chroma .c,
+:root[data-theme="dark"] .prose .chroma .ch,
+:root[data-theme="dark"] .prose .chroma .cm,
+:root[data-theme="dark"] .prose .chroma .c1,
+:root[data-theme="dark"] .prose .chroma .cs,
+:root[data-theme="dark"] .prose .chroma .cp,
+:root[data-theme="dark"] .prose .chroma .cpf { color: #8a7d6b; }
+:root[data-theme="dark"] .prose .chroma .nf,
+:root[data-theme="dark"] .prose .chroma .fm,
+:root[data-theme="dark"] .prose .chroma .nc,
+:root[data-theme="dark"] .prose .chroma .nd { color: #96aec4; }
+:root[data-theme="dark"] .prose .chroma .nt { color: #d1907a; }
+:root[data-theme="dark"] .prose .chroma .na,
+:root[data-theme="dark"] .prose .chroma .py { color: #c2a578; }
+:root[data-theme="dark"] .prose .chroma .nb,
+:root[data-theme="dark"] .prose .chroma .bp { color: #bfa06a; }
+:root[data-theme="dark"] .prose .chroma .n,
+:root[data-theme="dark"] .prose .chroma .nx,
+:root[data-theme="dark"] .prose .chroma .nl,
+:root[data-theme="dark"] .prose .chroma .nn,
+:root[data-theme="dark"] .prose .chroma .no,
+:root[data-theme="dark"] .prose .chroma .ne,
+:root[data-theme="dark"] .prose .chroma .ni,
+:root[data-theme="dark"] .prose .chroma .nv,
+:root[data-theme="dark"] .prose .chroma .vc,
+:root[data-theme="dark"] .prose .chroma .vg,
+:root[data-theme="dark"] .prose .chroma .vi,
+:root[data-theme="dark"] .prose .chroma .vm { color: #c0b3a0; }
+:root[data-theme="dark"] .prose .chroma .o,
+:root[data-theme="dark"] .prose .chroma .ow,
+:root[data-theme="dark"] .prose .chroma .or { color: #b3a491; }
+:root[data-theme="dark"] .prose .chroma .p { color: #9a8b78; }
+:root[data-theme="dark"] .prose .chroma .gd,
+:root[data-theme="dark"] .prose .chroma .gr { color: #d08a70; }
+:root[data-theme="dark"] .prose .chroma .gi { color: #a9b782; }
+:root[data-theme="dark"] .prose .chroma .gh,
+:root[data-theme="dark"] .prose .chroma .gu { color: #96aec4; }
+:root[data-theme="dark"] .prose .chroma .hl { background-color: color-mix(in srgb, var(--accent) 12%, transparent); }
+.prose table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border-collapse: collapse;
+  width: 100%;
+  font-size: .88rem;
+}
 .prose th, .prose td { border-bottom: 1px solid var(--rule); padding: .45rem .6rem; text-align: left; }
 .prose thead th { border-top: 1px solid var(--rule); background: var(--paper-2); font-weight: 600; }
 
@@ -550,37 +710,33 @@ html:not(.js-motion) .site-head { background: var(--paper); }
 .toc-box a:hover { color: var(--ink); }
 .toc-box a.is-active { color: var(--ink); border-left-color: var(--accent); }
 
-/* 宽屏：正文 50rem + 右侧 13rem 粘性目录。
-   .wrap 本身仍保持文章栏宽度（E6 宽窄检测），只让 .post-body 居中探出。 */
+/* 宽屏：.wrap 严格居中不动，.post-head / .post-main 共享同一条左对齐线；
+   目录用绝对定位放到正文右侧留白，不参与正文宽度计算（E6 宽窄检测不受影响）。
+   1280px：798 + 2rem + 11.5rem = 1014 ≤ 1237，右侧仍有余量，零横向溢出。 */
 @media (min-width: 1280px) {
   .post-has-toc .post-body {
     position: relative;
-    left: 50%;
-    transform: translateX(-50%);
-    display: grid;
-    grid-template-columns: minmax(0, var(--page)) 13rem;
-    grid-template-areas: "main toc";
-    gap: 2.4rem;
-    width: calc(var(--page) + 13rem + 2.4rem);
-    align-items: start;
   }
-  .post-has-toc .post-main { grid-area: main; min-width: 0; }
+  .post-has-toc .post-main { min-width: 0; }
   .post-has-toc .post-toc {
-    grid-area: toc;
-    align-self: start;
-    position: sticky;
-    top: calc(var(--head-h, 5rem) + 1.5rem);
+    position: absolute;
+    left: calc(100% + 2rem);
+    top: 0;
+    bottom: 0;
+    width: 11.5rem;
     margin: 0;
-    max-height: calc(100vh - var(--head-h, 5rem) - 3rem);
-    overflow-y: auto;
-    scrollbar-width: thin;
   }
   .post-has-toc .toc-box {
+    position: sticky;
+    top: calc(var(--head-h, 5rem) + 1.5rem);
     border: 0;
     border-left: 1px solid var(--rule);
     border-radius: 0;
     padding-left: 1rem;
     background: transparent;
+    max-height: calc(100vh - var(--head-h, 5rem) - 3rem);
+    overflow-y: auto;
+    scrollbar-width: thin;
   }
   .post-has-toc .toc-summary {
     padding: 0 0 .55rem;
@@ -674,7 +830,6 @@ html:not(.js-motion) .site-head { background: var(--paper); }
   body { font-size: 16.5px; }
   .index-row { grid-template-columns: 2rem 4.8rem 1fr; gap: .7rem; }
   .plates { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem .8rem; }
-  .prose table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .site-nav { gap: 1rem; }
   .site-nav a { font-size: .8rem; letter-spacing: .1em; }
   .archive-row { grid-template-columns: 3.1rem 1fr; gap: .8rem; }
@@ -690,6 +845,20 @@ html:not(.js-motion) .site-head { background: var(--paper); }
   .post-head { margin-bottom: 1.8rem; padding-bottom: 1rem; }
   .post-head h1 { font-size: clamp(1.7rem, 8vw, 2.1rem); }
   .post-lede { font-size: 1rem; line-height: 1.75; }
+  /* 手机端文章列表：序号 + 日期合成眉标，标题/简介独占整行 */
+  .index-row {
+    grid-template-columns: auto 1fr;
+    grid-template-areas:
+      "no date"
+      "main main";
+    gap: .12rem .6rem;
+    padding: .95rem 0 1.05rem;
+    align-items: baseline;
+  }
+  .index-no { grid-area: no; }
+  .index-row time { grid-area: date; }
+  .index-main { grid-area: main; width: 100%; }
+  .index-sum { max-width: none; }
   .prose { overflow-wrap: break-word; }
   .prose pre {
     font-size: .8rem;
@@ -700,7 +869,6 @@ html:not(.js-motion) .site-head { background: var(--paper); }
     overflow-wrap: anywhere;
     word-break: break-word;
   }
-  .prose table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .post-nav {
     flex-direction: column;
     gap: 0;
@@ -734,7 +902,7 @@ html:not(.js-motion) .site-head { background: var(--paper); }
 }
 
 /* 灯箱：暖黑底，和纸色调性一致 */
-.pswp__bg { background: #14110f; }
+.pswp__bg { background: var(--pswp-bg, #14110f); }
 .pswp__counter, .pswp__button { opacity: .85; }
 
 /* 代码块复制按钮 */
@@ -762,6 +930,50 @@ html:not(.js-motion) .site-head { background: var(--paper); }
   --rule-soft: #241e19;
   --accent: #d97460;
 }
+
+/* ---------- 三套配色：暖纸·砖红（默认）→ 素宣·青瓷 → 冷白·石板蓝 ---------- */
+/* 默认 warm 不覆写任何变量；亮色块放在暗色基础块之后，暗色+配色用更高优先级收回。 */
+:root[data-palette="celadon"] {
+  --paper: #f4f6f5;
+  --paper-2: #e9efed;
+  --ink: #1c2120;
+  --ink-soft: #5d6b68;
+  --rule: #d2ddd9;
+  --rule-soft: #e3ece9;
+  --accent: #2d6a62;
+  --pswp-bg: #101514;
+}
+:root[data-palette="celadon"][data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #101514;
+  --paper-2: #171f1d;
+  --ink: #e2eae8;
+  --ink-soft: #92a39e;
+  --rule: #273431;
+  --rule-soft: #1c2624;
+  --accent: #6ab4a8;
+}
+:root[data-palette="slate"] {
+  --paper: #f8f9fa;
+  --paper-2: #eef1f5;
+  --ink: #181a1f;
+  --ink-soft: #5c6470;
+  --rule: #d8dfe8;
+  --rule-soft: #e8edf3;
+  --accent: #2b5c8f;
+  --pswp-bg: #111317;
+}
+:root[data-palette="slate"][data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #111317;
+  --paper-2: #1a1e24;
+  --ink: #e5e9f0;
+  --ink-soft: #949fae;
+  --rule: #2b313c;
+  --rule-soft: #1f242d;
+  --accent: #76a7dc;
+}
+
 /* 切换按钮 */
 .theme-toggle {
   font-family: var(--mono); font-size: .82rem; line-height: 1;
@@ -772,6 +984,49 @@ html:not(.js-motion) .site-head { background: var(--paper); }
 .theme-toggle::before { content: "◐"; }
 :root[data-theme="dark"] .theme-toggle::before { content: "☀"; }
 .theme-toggle:hover { color: var(--ink); border-bottom-color: var(--rule); }
+
+/* 极简配色开关：用当前纸色名（暖纸/青瓷/冷白）直接融入导航，一眼可辨、不突兀、无需 tooltip */
+.palette-toggle {
+  font-family: inherit; font-size: .82rem; line-height: 1;
+  letter-spacing: .04em;
+  color: var(--ink-soft); background: none; border: 0;
+  padding: 0 0 3px; cursor: pointer; border-bottom: 1px solid transparent;
+  transition: color .2s ease, border-color .2s ease;
+}
+.palette-toggle::before { content: "暖纸"; }
+:root[data-palette="celadon"] .palette-toggle::before { content: "青瓷"; }
+:root[data-palette="slate"]   .palette-toggle::before { content: "冷白"; }
+.palette-toggle:hover { color: var(--ink); border-bottom-color: var(--rule); }
+@media (prefers-reduced-motion: reduce) {
+  .palette-toggle { transition: none; }
+}
+/* 与「关于」留出淡淡分隔，和 ◐ 组成右侧轻控制组 */
+.site-nav .palette-toggle {
+  padding-left: .95rem;
+  margin-left: .1rem;
+  border-left: 1px solid var(--rule);
+  margin-right: -.55rem;
+}
+@media (min-width: 381px) and (max-width: 640px) {
+  .site-nav .palette-toggle {
+    margin-left: 0;
+    margin-right: -.2rem;
+    padding-left: .55rem;
+  }
+}
+
+/* 触控屏 / 窄屏：把切换按钮的纵向热区做大，同时用负边距抵消，不撑高 .site-head */
+@media (pointer: coarse), (max-width: 640px) {
+  .site-nav .theme-toggle,
+  .site-nav .palette-toggle {
+    padding-top: .35rem;
+    padding-bottom: .35rem;
+    margin-top: -.35rem;
+    margin-bottom: -.35rem;
+  }
+  .site-nav .theme-toggle { padding-left: .3rem; padding-right: .3rem; }
+  .site-nav .palette-toggle { padding-right: .3rem; }
+}
 
 /* 暗色下站点标记反相（原图是深色线条，暗底会消失） */
 :root[data-theme="dark"] .mark { filter: invert(1) brightness(1.15); }
@@ -814,14 +1069,29 @@ html:not(.js-motion) .site-head { background: var(--paper); }
   max-width: 34rem;
 }
 
-/* ---------- 首页：相册缩略图行（46px） ---------- */
-.thumb-row { display: flex; gap: 6px; }
+/* ---------- 首页：相册缩略图行（5 等分铺满宽栏，与文章列表齐平） ---------- */
+.thumb-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: .9rem;
+  align-items: start;
+}
 .thumb-row img {
-  width: 46px; height: 46px; object-fit: cover; display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  min-width: 0;
+  object-fit: cover;
+  display: block;
   filter: saturate(.94);
   transition: filter .2s ease;
 }
 .thumb-row:hover img { filter: saturate(1) brightness(1.03); }
+/* 手机端缩略图：一行 5 张紧凑等分、正方形，零横向溢出 */
+@media (max-width: 640px) {
+  .thumb-row { gap: .45rem; }
+  .thumb-row img { aspect-ratio: 1 / 1; }
+}
 .block-last { padding-bottom: 4rem; }
 
 /* ---------- 报头：下半部分虚化（文字所在区域） ---------- */
@@ -928,12 +1198,12 @@ html.js-motion .masthead img {
   animation: mast-in .95s cubic-bezier(.22, 1, .36, 1) both;
 }
 html.js-motion .masthead-text > .wrap > * {
-  animation: mast-text-in .72s cubic-bezier(.22, 1, .36, 1) both;
+  animation: mast-text-in .46s cubic-bezier(.22, 1, .36, 1) both;
 }
-html.js-motion .masthead-text > .wrap > :nth-child(1) { animation-delay: .20s; }
-html.js-motion .masthead-text > .wrap > :nth-child(2) { animation-delay: .28s; }
-html.js-motion .masthead-text > .wrap > :nth-child(3) { animation-delay: .36s; }
-html.js-motion .masthead-text > .wrap > :nth-child(4) { animation-delay: .44s; }
+html.js-motion .masthead-text > .wrap > :nth-child(1) { animation-delay: .02s; }
+html.js-motion .masthead-text > .wrap > :nth-child(2) { animation-delay: .07s; }
+html.js-motion .masthead-text > .wrap > :nth-child(3) { animation-delay: .12s; }
+html.js-motion .masthead-text > .wrap > :nth-child(4) { animation-delay: .17s; }
 
 /* ---------- 动效 C：滚动显影 + 相册悬停推近 ----------
    显影类由 site.js 的 IntersectionObserver 加；没 JS 时这些元素完全不动，

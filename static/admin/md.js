@@ -40,28 +40,39 @@
     try { return decodeURIComponent(text); } catch (e) { return text; }
   }
 
+  function isSafeKey(k) {
+    return k !== '__proto__' && k !== 'prototype' && k !== 'constructor';
+  }
+
   function sanitizeUrl(raw, kind) {
     var url = String(raw == null ? '' : raw).trim().replace(/^<|>$/g, '');
     if (!url) return '';
     var decoded = url
-      .replace(/&#x([0-9a-f]+);/gi, function (_, hex) {
+      .replace(/&#x([0-9a-f]+);?/gi, function (_, hex) {
         try { return String.fromCharCode(parseInt(hex, 16)); } catch (e) { return ''; }
       })
-      .replace(/&#(\d+);/g, function (_, dec) {
+      .replace(/&#(\d+);?/g, function (_, dec) {
         try { return String.fromCharCode(parseInt(dec, 10)); } catch (e) { return ''; }
       })
       .replace(/&colon;/gi, ':')
       .replace(/&tab;/gi, '\t')
       .replace(/&newline;/gi, '\n');
     var probe = decoded.replace(/[\u0000-\u0020\u00a0]+/g, '').toLowerCase();
-    if (/^(javascript|vbscript|file):/.test(probe)) return '';
-    if (/^data:/.test(probe)) {
-      if (kind === 'image' && /^data:image\/(png|jpe?g|gif|webp|avif|bmp);base64,[a-z0-9+/=\s]+$/i.test(decoded)) {
-        return url;
+
+    // 仅白名单放行：锚点、http(s)、mailto、无协议头的相对路径。
+    if (probe.charAt(0) === '#') return url;
+    if (/^(?:https?:\/\/|mailto:)/.test(probe)) return url;
+    if (/^\/\//.test(probe)) return '';
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(probe)) return url;
+
+    // 图片额外允许本地 blob: 与合法 Base64 光栅图。
+    if (kind === 'image') {
+      if (/^blob:(?:https?:\/\/|null\/)/.test(probe)) return url;
+      if (/^data:image\/(png|jpe?g|gif|webp|avif|bmp);base64,[a-z0-9+/=\s]+$/.test(decoded.toLowerCase())) {
+        return decoded.trim();
       }
-      return '';
     }
-    return url;
+    return '';
   }
 
   function isRemoteImage(src) {
@@ -167,7 +178,8 @@
       return TOKEN + (tokens.length - 1) + TOKEN;
     }
 
-    var text = String(raw == null ? '' : raw);
+    // 剥离内部占位符分隔符，避免用户输入伪造 Token 触发嵌套展开。
+    var text = String(raw == null ? '' : raw).replace(/\u0000/g, '');
 
     // 1. 行内代码：先抽出，内部不再解析任何语法。
     text = text.replace(/(`+)([^\n]*?)\1/g, function (_, ticks, code) {
@@ -200,7 +212,7 @@
       var ext = /^(?:https?:)?\/\//i.test(safe);
       return token('<a href="' + attrValue(safe) + '"' +
         (title ? ' title="' + attrValue(title) + '"' : '') +
-        (ext ? ' target="_blank" rel="noopener"' : '') + '>' +
+        (ext ? ' target="_blank" rel="noopener noreferrer"' : '') + '>' +
         renderInline(label, state) + '</a>');
     });
 
@@ -208,7 +220,7 @@
     text = text.replace(/<((?:https?:\/\/|mailto:)[^>\s]+)>/gi, function (_, href) {
       var clean = sanitizeUrl(href, 'link');
       if (!clean) return token(escapeHtml(href));
-      return token('<a href="' + attrValue(clean) + '" target="_blank" rel="noopener">' +
+      return token('<a href="' + attrValue(clean) + '" target="_blank" rel="noopener noreferrer">' +
         escapeHtml(href) + '</a>');
     });
 
@@ -268,9 +280,9 @@
   }
 
   function renderFootnoteRef(id, state) {
-    if (!state.footnoteNumbers) state.footnoteNumbers = {};
+    if (!state.footnoteNumbers) state.footnoteNumbers = Object.create(null);
     if (!state.footnoteOrder) state.footnoteOrder = [];
-    if (!state.footnoteRefCounts) state.footnoteRefCounts = {};
+    if (!state.footnoteRefCounts) state.footnoteRefCounts = Object.create(null);
 
     if (!state.footnoteNumbers[id]) {
       state.footnoteOrder.push(id);
@@ -683,7 +695,7 @@
 
   function render(markdown, options) {
     options = options || {};
-    var source = normalizeNewlines(markdown);
+    var source = normalizeNewlines(markdown).replace(/\u0000/g, '');
 
     if (source.length > MAX_RENDER_BYTES) {
       // 超限时不再跑 Markdown 解析，直接降级成纯文本（已转义），避免正则回溯卡死页面。
@@ -698,11 +710,11 @@
 
     var state = {
       resolveImage: options.resolveImage,
-      footnotes: {},
-      footnoteNumbers: {},
+      footnotes: Object.create(null),
+      footnoteNumbers: Object.create(null),
       footnoteOrder: [],
-      footnoteRefs: {},
-      footnoteRefCounts: {}
+      footnoteRefs: Object.create(null),
+      footnoteRefCounts: Object.create(null)
     };
 
     var html = parseBlocks(source.split('\n'), state);
@@ -795,12 +807,14 @@
       return splitInlineValue(inner).map(parseScalar);
     }
     if (v.charAt(0) === '{' && v.charAt(v.length - 1) === '}') {
-      var obj = {};
+      var obj = Object.create(null);
       var pairs = splitInlineValue(v.slice(1, -1));
       pairs.forEach(function (pair) {
         var idx = pair.indexOf(':');
         if (idx === -1) return;
-        obj[pair.slice(0, idx).trim()] = parseScalar(pair.slice(idx + 1).trim());
+        var key = pair.slice(0, idx).trim();
+        if (!isSafeKey(key)) return;
+        obj[key] = parseScalar(pair.slice(idx + 1).trim());
       });
       return obj;
     }
@@ -840,9 +854,10 @@
 
         // "- key: value" 形式的对象项
         if (/^[A-Za-z0-9_-]+\s*:/.test(rest)) {
-          var map = {};
+          var map = Object.create(null);
           var colon = rest.indexOf(':');
-          map[rest.slice(0, colon).trim()] = parseScalar(rest.slice(colon + 1).trim());
+          var mapKey = rest.slice(0, colon).trim();
+          if (isSafeKey(mapKey)) map[mapKey] = parseScalar(rest.slice(colon + 1).trim());
           i++;
           while (i < lines.length) {
             if (!lines[i].trim()) { i++; continue; }
@@ -850,7 +865,8 @@
             if (ind <= lineIndent) break;
             var kv = /^([^:]+):[ \t]*(.*)$/.exec(lines[i].slice(ind));
             if (!kv) break;
-            map[kv[1].trim()] = parseScalar(kv[2]);
+            var kvKey = kv[1].trim();
+            if (isSafeKey(kvKey)) map[kvKey] = parseScalar(kv[2]);
             i++;
           }
           arr.push(map);
@@ -864,7 +880,7 @@
     }
 
     // 映射
-    var obj = {};
+    var obj = Object.create(null);
     var j = first;
     while (j < lines.length) {
       if (!lines[j].trim()) { j++; continue; }
@@ -876,23 +892,24 @@
 
       var key = kv2[1].trim();
       var rest2 = (kv2[2] || '').trim();
+      var safeKey = isSafeKey(key);
 
       if (/^[|>][+-]?$/.test(rest2)) {
         var scalar = parseBlockScalar(lines, j + 1, lineIndent, rest2.charAt(0));
-        obj[key] = scalar.value;
+        if (safeKey) obj[key] = scalar.value;
         j = scalar.next;
       } else if (rest2 === '') {
         var next = nextContentLine(lines, j + 1);
         if (next < lines.length && indentOfYaml(lines[next]) > lineIndent) {
           var nested = parseYamlBlock(lines, next, indentOfYaml(lines[next]));
-          obj[key] = nested.value;
+          if (safeKey) obj[key] = nested.value;
           j = nested.next;
         } else {
-          obj[key] = null;
+          if (safeKey) obj[key] = null;
           j++;
         }
       } else {
-        obj[key] = parseScalar(rest2);
+        if (safeKey) obj[key] = parseScalar(rest2);
         j++;
       }
     }
@@ -902,16 +919,16 @@
   function parseFrontMatter(raw) {
     var text = normalizeNewlines(raw).replace(/^\uFEFF/, '');
     var m = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(text);
-    if (!m) return { meta: {}, body: text };
+    if (!m) return { meta: Object.create(null), body: text };
 
-    var meta = {};
+    var meta = Object.create(null);
     try {
       var parsed = parseYamlBlock(m[1].split('\n'), 0, 0);
       if (parsed.value && typeof parsed.value === 'object' && !Array.isArray(parsed.value)) {
         meta = parsed.value;
       }
     } catch (e) {
-      meta = {};
+      meta = Object.create(null);
     }
 
     return { meta: meta, body: text.slice(m[0].length).replace(/^\n+/, '') };
@@ -968,11 +985,13 @@
       if (hasOwn.call(meta, key)) keys.push(key);
     });
     Object.keys(meta).forEach(function (key) {
-      if (known.indexOf(key) === -1) keys.push(key);
+      if (known.indexOf(key) === -1 && isSafeKey(key)) keys.push(key);
     });
 
-    var ordered = {};
-    keys.forEach(function (key) { ordered[key] = meta[key]; });
+    var ordered = Object.create(null);
+    keys.forEach(function (key) {
+      if (isSafeKey(key)) ordered[key] = meta[key];
+    });
 
     var lines = [];
     yamlMapLines(ordered, 0, lines);
@@ -1276,12 +1295,22 @@
     return Math.max(0, Math.floor(clean.length * 3 / 4) - padding);
   }
 
+  var MAX_IMAGE_BYTES = 25 * 1024 * 1024;
+  var MAX_IMAGE_SIDE = 12000;
+  var MAX_IMAGE_PIXELS = 64000000;
+
   function loadImage(file) {
     return new Promise(function (resolve, reject) {
       var url = global.URL.createObjectURL(file);
       var img = new global.Image();
       img.onload = function () {
         global.URL.revokeObjectURL(url);
+        var w = img.naturalWidth || img.width;
+        var h = img.naturalHeight || img.height;
+        if (w > MAX_IMAGE_SIDE || h > MAX_IMAGE_SIDE || w * h > MAX_IMAGE_PIXELS) {
+          reject(new Error('图片分辨率过高，请压缩后再上传'));
+          return;
+        }
         resolve(img);
       };
       img.onerror = function () {
@@ -1294,6 +1323,9 @@
 
   function stripExif(file, options) {
     options = options || {};
+    if (file && file.size > MAX_IMAGE_BYTES) {
+      return Promise.reject(new Error('图片超过 25 MB 上限'));
+    }
     return loadImage(file).then(function (img) {
       var width = img.naturalWidth || img.width;
       var height = img.naturalHeight || img.height;

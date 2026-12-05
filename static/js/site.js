@@ -21,6 +21,9 @@
   function motion(flag) { return !!MOTION[flag] && !reduce; }
 
   /* ---------- 主题切换：从按钮扩散的圆形揭示（View Transition） ---------- */
+  var themeCurrent = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  var vtToken = 0;   // 明暗 / 三色共用：两者都占用 html.theme-vt 与 --vt-x/--vt-y/--vt-r
+
   function syncThemeButton() {
     var btn = document.querySelector('.theme-toggle');
     if (!btn) return;
@@ -31,9 +34,37 @@
   }
 
   function applyTheme(next) {
+    themeCurrent = next;
     document.documentElement.setAttribute('data-theme', next);
     try { localStorage.setItem('theme', next); } catch (err) {}
     syncThemeButton();
+  }
+
+  /* ---------- 配色切换：暖纸·砖红 → 素宣·青瓷 → 冷白·石板蓝 ---------- */
+  var PALETTE_ORDER = ['warm', 'celadon', 'slate'];
+  var PALETTE_NAMES = { warm: '暖纸·砖红', celadon: '素宣·青瓷', slate: '冷白·石板蓝' };
+
+  function currentPalette() {
+    var p = document.documentElement.getAttribute('data-palette');
+    return (p === 'celadon' || p === 'slate') ? p : 'warm';
+  }
+  var paletteCurrent = currentPalette();
+
+  function syncPaletteButtons() {
+    var label = '配色：' + PALETTE_NAMES[currentPalette()] + '（点击切换）';
+    var btns = document.querySelectorAll('.palette-toggle');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].setAttribute('aria-label', label);
+      btns[i].removeAttribute('title');
+    }
+  }
+
+  function applyPalette(next) {
+    paletteCurrent = next;
+    if (next === 'warm') document.documentElement.removeAttribute('data-palette');
+    else document.documentElement.setAttribute('data-palette', next);
+    try { localStorage.setItem('palette', next); } catch (err) {}
+    syncPaletteButtons();
   }
 
   document.addEventListener('click', function (e) {
@@ -49,10 +80,13 @@
     }
     if (!btn) return;
     var root = document.documentElement;
-    var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-    var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var next = themeCurrent === 'dark' ? 'light' : 'dark';
+    themeCurrent = next;
+    var reduceVT = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var token = ++vtToken;
 
-    if (!document.startViewTransition || reduce) {
+    if (!document.startViewTransition || reduceVT) {
+      root.classList.remove('theme-vt');
       applyTheme(next);
       return;
     }
@@ -67,11 +101,111 @@
     root.style.setProperty('--vt-r', Math.ceil(far) + 'px');
 
     root.classList.add('theme-vt');
-    var vt = document.startViewTransition(function () { applyTheme(next); });
-    vt.finished.finally(function () {
+    try {
+      var vt = document.startViewTransition(function () {
+        // 连点时只让最后一次过渡写状态，避免旧回调把新主题覆盖回去。
+        if (token === vtToken) applyTheme(next);
+      });
+      if (vt.ready && vt.ready.catch) vt.ready.catch(function () {});
+      var done = function () {
+        if (token !== vtToken) return;
+        // 极端连点时浏览器可能跳过过渡回调，这里兜底把最终状态落稳。
+        var shown = root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+        if (shown !== themeCurrent) applyTheme(themeCurrent);
+        root.classList.remove('theme-vt');
+      };
+      vt.finished.then(done, done);
+    } catch (err) {
       root.classList.remove('theme-vt');
-    });
+      applyTheme(themeCurrent);
+    }
   });
+
+  /* 小色点：循环三套配色，复用同一套圆形扩散 View Transition */
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest ? e.target.closest('.palette-toggle') : null;
+    if (!btn && e.target === document.documentElement && document.documentElement.classList.contains('theme-vt')) {
+      var btns = document.querySelectorAll('.palette-toggle');
+      for (var i = 0; i < btns.length; i++) {
+        var br = btns[i].getBoundingClientRect();
+        if (e.clientX >= br.left && e.clientX <= br.right && e.clientY >= br.top && e.clientY <= br.bottom) {
+          btn = btns[i];
+          break;
+        }
+      }
+    }
+    if (!btn) return;
+    var root = document.documentElement;
+    var cur = paletteCurrent;
+    var next = PALETTE_ORDER[(PALETTE_ORDER.indexOf(cur) + 1) % PALETTE_ORDER.length];
+    paletteCurrent = next;
+    var reduceVT = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (!document.startViewTransition || reduceVT) {
+      applyPalette(next);
+      return;
+    }
+
+    var r = btn.getBoundingClientRect();
+    var x = r.left + r.width / 2;
+    var y = r.top + r.height / 2;
+    var far = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+    root.style.setProperty('--vt-x', x + 'px');
+    root.style.setProperty('--vt-y', y + 'px');
+    root.style.setProperty('--vt-r', Math.ceil(far) + 'px');
+
+    var token = ++vtToken;
+    root.classList.add('theme-vt');
+    try {
+      var vt = document.startViewTransition(function () {
+        // 连点时只让最后一次过渡写状态，避免旧回调把新配色覆盖回去。
+        if (token === vtToken) applyPalette(next);
+      });
+      if (vt.ready && vt.ready.catch) vt.ready.catch(function () {});
+      var done = function () {
+        if (token !== vtToken) return;
+        // 极端连点时浏览器可能跳过过渡回调，这里兜底把最终状态落稳。
+        if (currentPalette() !== paletteCurrent) applyPalette(paletteCurrent);
+        root.classList.remove('theme-vt');
+      };
+      vt.finished.then(done, done);
+    } catch (err) {
+      root.classList.remove('theme-vt');
+      applyPalette(paletteCurrent);
+    }
+  });
+
+  /* 跨标签页 / 系统深浅色：实时同步，不触发圆形动画，也不回写 localStorage */
+  window.addEventListener('storage', function (e) {
+    if (!e || !e.key) return;
+    if (e.key === 'theme') {
+      var nextTheme = e.newValue === 'dark' ? 'dark' : 'light';
+      themeCurrent = nextTheme;
+      document.documentElement.setAttribute('data-theme', nextTheme);
+      syncThemeButton();
+    } else if (e.key === 'palette') {
+      var nextPalette = (e.newValue === 'celadon' || e.newValue === 'slate') ? e.newValue : 'warm';
+      paletteCurrent = nextPalette;
+      if (nextPalette === 'warm') document.documentElement.removeAttribute('data-palette');
+      else document.documentElement.setAttribute('data-palette', nextPalette);
+      syncPaletteButtons();
+    }
+  });
+
+  var systemThemeMQ = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  if (systemThemeMQ) {
+    var onSystemTheme = function (e) {
+      var saved = null;
+      try { saved = localStorage.getItem('theme'); } catch (err) {}
+      if (saved) return;                   // 用户手动选过，系统偏好不覆盖
+      var next = e.matches ? 'dark' : 'light';
+      themeCurrent = next;
+      document.documentElement.setAttribute('data-theme', next);
+      syncThemeButton();
+    };
+    if (systemThemeMQ.addEventListener) systemThemeMQ.addEventListener('change', onSystemTheme);
+    else if (systemThemeMQ.addListener) systemThemeMQ.addListener(onSystemTheme);
+  }
 
   /* 回到顶部：按钮在 single.html 里，JS 只负责平滑回顶 */
   document.addEventListener('click', function (e) {
@@ -128,6 +262,7 @@
     if (post) paintProgress(postP);
     var toTop = document.querySelector('.to-top');
     if (toTop) toTop.classList.toggle('is-visible', y > window.innerHeight * 1.2);
+    updateTocActive();
   }
 
   /* ---------- 页头毛玻璃：满幅固定条，高度跟页头一致 ---------- */
@@ -298,7 +433,7 @@
       function mount(opts) {
         var lb = new PhotoSwipeLightbox(Object.assign({
           pswpModule: function () { return import('/vendor/photoswipe.esm.js'); },
-          bgOpacity: 0.97,
+          bgOpacity: 1,
           // 从缩略图位置放大展开 / 收回（减弱动效时退回淡入）
           showHideAnimationType: motion('zoomLightbox') ? 'zoom' : 'fade',
           loop: true
@@ -316,8 +451,8 @@
     }).catch(function (err) { console.error('lightbox init failed', err); });
   }
 
-  /* ---------- 文章目录：宽屏自动展开 + IntersectionObserver 高亮 ---------- */
-  var tocObserver = null;
+  /* ---------- 文章目录：宽屏自动展开 + 按文档顺序高亮 ---------- */
+  var tocItems = [];
 
   function syncTocOpen() {
     var box = document.querySelector('.post-toc .toc-box');
@@ -329,38 +464,63 @@
     box.open = !!wide;
   }
 
+  function updateTocActive() {
+    if (!tocItems.length) return;
+    var y = window.pageYOffset || document.documentElement.scrollTop || 0;
+    var head = document.querySelector('.site-head');
+    var headH = head ? head.getBoundingClientRect().height : 80;
+    var cutoff = headH + 28;
+    var idx = -1;
+
+    if (window.innerHeight + y >= document.documentElement.scrollHeight - 8) {
+      // 滚到底：最后一节可能永远到不了 cutoff，直接亮最后一项
+      idx = tocItems.length - 1;
+    } else {
+      for (var i = 0; i < tocItems.length; i++) {
+        if (tocItems[i].heading.getBoundingClientRect().top <= cutoff) idx = i;
+        else break;
+      }
+    }
+
+    var active = document.querySelectorAll('.post-toc a.is-active');
+    for (var j = 0; j < active.length; j++) {
+      if (idx < 0 || active[j] !== tocItems[idx].link) active[j].classList.remove('is-active');
+    }
+    if (idx >= 0) tocItems[idx].link.classList.add('is-active');
+  }
+
   function initToc() {
-    if (tocObserver) { tocObserver.disconnect(); tocObserver = null; }
+    tocItems = [];
     var box = document.querySelector('.post-toc .toc-box');
     if (!box) return;
 
     syncTocOpen();
 
-    var links = {};
     var anchors = document.querySelectorAll('.post-toc a[href^="#"]');
     for (var i = 0; i < anchors.length; i++) {
       var slug = '';
       try { slug = decodeURIComponent(anchors[i].getAttribute('href').slice(1)); } catch (err) {}
-      if (slug) links[slug] = anchors[i];
+      if (!slug) continue;
+      var heading = document.getElementById(slug);
+      if (heading) tocItems.push({ link: anchors[i], heading: heading });
     }
 
-    if (!('IntersectionObserver' in window)) return;
-    tocObserver = new IntersectionObserver(function (list) {
-      for (var j = 0; j < list.length; j++) {
-        if (!list[j].isIntersecting) continue;
-        var link = links[list[j].target.id];
-        if (!link) continue;
-        var active = box.querySelectorAll('a.is-active');
-        for (var k = 0; k < active.length; k++) active[k].classList.remove('is-active');
-        link.classList.add('is-active');
-      }
-    }, { rootMargin: '-18% 0px -68% 0px', threshold: 0 });
-
-    Object.keys(links).forEach(function (slug) {
-      var heading = document.getElementById(slug);
-      if (heading) tocObserver.observe(heading);
+    tocItems.sort(function (a, b) {
+      if (a.heading === b.heading) return 0;
+      return (a.heading.compareDocumentPosition(b.heading) & Node.DOCUMENT_POSITION_FOLLOWING) ? -1 : 1;
     });
+
+    updateTocActive();
   }
+
+  // 点击目录：先把高亮切到被点项，滚动结束后交给 updateTocActive 继续跟
+  document.addEventListener('click', function (e) {
+    var link = e.target.closest ? e.target.closest('.post-toc a[href^="#"]') : null;
+    if (!link) return;
+    for (var i = 0; i < tocItems.length; i++) {
+      tocItems[i].link.classList.toggle('is-active', tocItems[i].link === link);
+    }
+  });
 
   /* ---------- 同步 <head> 里的 meta（swup 只更新 title） ---------- */
   function syncHeadNode(doc, selector, attr) {
@@ -419,6 +579,7 @@
 
   function enhance() {
     syncThemeButton();
+    syncPaletteButtons();
     syncBodyClass();
     addCopyButtons();
     initLightbox();
@@ -446,7 +607,16 @@
       }));
     }
     if (window.SwupScrollPlugin) {
-      plugins.push(new window.SwupScrollPlugin({ offset: 0 }));
+      plugins.push(new window.SwupScrollPlugin({
+        // scroll-umd.js 会自动读取目标元素的 CSS scroll-margin-top，此处保持 0 避免双重偏移
+        offset: 0,
+        // 跨页链接（上一篇/下一篇）瞬间回顶；同页锚点仍按减弱动效决定是否平滑
+        animateScroll: {
+          betweenPages: false,
+          samePageWithHash: !reduce,
+          samePage: !reduce
+        }
+      }));
     }
     if (window.SwupProgressPlugin) {
       plugins.push(new window.SwupProgressPlugin({ delay: 150 }));

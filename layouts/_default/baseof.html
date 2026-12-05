@@ -3,7 +3,7 @@
 <head>
   {{ partial "head.html" . }}
   {{ if site.Params.holding }}<meta name="robots" content="noindex, nofollow">{{ end }}
-<noscript><style>.theme-toggle{display:none}</style></noscript>
+<noscript><style>.theme-toggle,.palette-toggle{display:none}</style></noscript>
 </head>
 {{ if site.Params.holding }}
 <body class="holding-body">
@@ -23,6 +23,7 @@
         {{ $u := .URL | relURL }}
         <a href="{{ $u }}"{{ if eq $u $.RelPermalink }} aria-current="page"{{ end }}>{{ .Name }}</a>
       {{ end }}
+      <button class="palette-toggle" type="button" aria-label="配色：暖纸·砖红（点击切换）"></button>
       <button class="theme-toggle" type="button" aria-label="切换到暗色" aria-pressed="false" title="切换亮色/暗色"></button>
     </nav>
   </header>

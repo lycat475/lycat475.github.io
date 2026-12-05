@@ -79,8 +79,8 @@
   </div>
   <a class="thumb-row" href="{{ "/gallery/" | relURL }}" aria-label="查看相册">
     {{ range first 5 $imgs }}
-      {{ $t := .Resize "92x92 Center webp q78" }}
-      <img src="{{ $t.RelPermalink }}" alt="" width="46" height="46" loading="lazy" decoding="async">
+      {{ $t := .Resize "480x360 Center webp q80" }}
+      <img src="{{ $t.RelPermalink }}" alt="" width="480" height="360" loading="lazy" decoding="async">
     {{ end }}
   </a>
 </section>

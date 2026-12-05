@@ -10,6 +10,10 @@
       // 没手动选过主题时跟随系统深色；不写 localStorage，保留「跟随系统」状态
       document.documentElement.setAttribute('data-theme', 'dark');
     }
+    var p = localStorage.getItem('palette');
+    if (p === 'celadon' || p === 'slate') {
+      document.documentElement.setAttribute('data-palette', p);
+    }
     if (!window.matchMedia || !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       document.documentElement.classList.add('js-motion');
     }

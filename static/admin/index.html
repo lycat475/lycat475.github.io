@@ -6,22 +6,25 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="color-scheme" content="light dark">
   <title>写作台 · lycat475</title>
-  <script src="/js/theme-init.js?v=2"></script>
+  <script src="/js/theme-init.js?v=3"></script>
   <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
   <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
-  <link rel="stylesheet" href="./admin.css?v=2">
+  <link rel="stylesheet" href="./admin.css?v=3">
 </head>
 <body class="admin">
 
   <!-- ========== 登录 ========== -->
   <div id="login-view" class="login-view">
-    <button id="login-theme-toggle" class="theme-toggle login-theme-toggle" type="button"
-            aria-label="切换到暗色" aria-pressed="false"></button>
+    <div class="login-theme-tools">
+      <button id="login-palette-toggle" class="palette-toggle" type="button"
+              aria-label="配色：暖纸·砖红（点击切换）"></button>
+      <button id="login-theme-toggle" class="theme-toggle login-theme-toggle" type="button"
+              aria-label="切换到暗色" aria-pressed="false"></button>
+    </div>
     <main class="login-card" aria-labelledby="login-title">
       <div class="login-mark" aria-hidden="true"><img src="/deer-sign.png" alt="" width="30" height="30"></div>
-      <p class="login-kicker">LYCAT475 · WRITING DESK</p>
       <h1 id="login-title" class="login-title">写作台</h1>
-      <p class="login-sub">用一枚 GitHub Token 连接仓库，直接读写 <code>lycat475/lycat475.github.io</code>。</p>
+      <p class="login-sub">输入 GitHub PAT 连接仓库</p>
 
       <div id="legacy-banner" class="legacy-banner" role="status" hidden>
         <p class="legacy-text">检测到旧后台遗留凭据（Sveltia CMS）。出于安全考虑不会自动登录，请明确选择如何处理。</p>
@@ -46,15 +49,22 @@
         <p id="login-error" class="login-error" role="alert" hidden></p>
       </form>
 
-      <ol class="login-guide">
-        <li>打开 GitHub → Settings → Developer settings → Fine-grained tokens。</li>
-        <li>Repository access 只选 <code>lycat475/lycat475.github.io</code>，把 <strong>Contents</strong> 设为 <strong>Read and write</strong>。</li>
-        <li>生成后粘贴到上方。Token 只保存在本机浏览器，不经过任何第三方服务器。</li>
-      </ol>
+      <details class="login-help">
+        <summary>如何获取 Token？</summary>
+        <ol class="login-guide">
+          <li>打开 GitHub → Settings → Developer settings → Fine-grained tokens。</li>
+          <li>Repository access 只选 <code>lycat475/lycat475.github.io</code>，把 <strong>Contents</strong> 设为 <strong>Read and write</strong>。</li>
+          <li>生成后粘贴到上方。Token 只保存在本机浏览器，不经过任何第三方服务器。</li>
+        </ol>
+        <a class="login-link" href="https://github.com/settings/personal-access-tokens/new"
+           target="_blank" rel="noopener noreferrer">创建 Fine-grained Token →</a>
+      </details>
 
-      <a class="login-link" href="https://github.com/settings/personal-access-tokens/new"
-         target="_blank" rel="noopener">创建 Fine-grained Token →</a>
-      <p class="login-foot">本地保存 · 随时可退出清除</p>
+      <div class="login-bottom">
+        <a class="login-back" href="/">← 返回博客</a>
+        <a class="login-link" href="https://github.com/settings/personal-access-tokens/new"
+           target="_blank" rel="noopener noreferrer">创建 Token ↗</a>
+      </div>
     </main>
   </div>
 
@@ -80,9 +90,14 @@
           <span class="deploy-dot" aria-hidden="true"></span>
           <span class="deploy-text">部署状态</span>
         </a>
+        <button id="palette-toggle" class="palette-toggle topbar-palette" type="button"
+                aria-label="配色：暖纸·砖红（点击切换）"></button>
         <button id="theme-toggle" class="theme-toggle topbar-theme" type="button"
                 aria-label="切换到暗色" aria-pressed="false"></button>
-        <a class="icon-btn view-site" href="/" target="_blank" rel="noopener" aria-label="查看博客">查看博客</a>
+        <a class="icon-btn view-site" href="/" target="_blank" rel="noopener noreferrer" aria-label="查看博客">
+          <span class="view-site-label">查看博客</span>
+          <span class="view-site-short" aria-hidden="true">博客</span>
+        </a>
         <button id="logout-btn" class="btn btn-ghost logout-btn" type="button">退出</button>
       </div>
     </header>
@@ -151,7 +166,7 @@
                 <button id="import-md-btn" class="btn btn-small" type="button">导入 .md</button>
                 <button id="clean-escapes-btn" class="btn btn-small" type="button">清理转义</button>
               </div>
-              <div class="pane-switch" role="group" aria-label="编辑与预览布局">
+              <div class="pane-switch post-pane-switch" role="group" aria-label="编辑与预览布局">
                 <button class="pane-btn" type="button" data-pane="edit">编辑</button>
                 <button class="pane-btn is-active" type="button" data-pane="split">分屏</button>
                 <button class="pane-btn" type="button" data-pane="preview">预览</button>
@@ -209,11 +224,17 @@
 
       <!-- 关于 -->
       <section id="view-about" class="view" aria-label="关于" hidden>
-        <div class="about-layout">
+        <div class="about-layout" data-about-pane="edit">
           <div class="about-pane">
             <div class="about-head">
               <h2 class="gallery-title">关于</h2>
-              <button id="save-about-btn" class="btn btn-primary btn-small" type="button">保存</button>
+              <div class="about-head-actions">
+                <div class="pane-switch about-pane-switch" role="group" aria-label="编辑与预览">
+                  <button class="pane-btn is-active" type="button" data-about-pane="edit">编辑</button>
+                  <button class="pane-btn" type="button" data-about-pane="preview">预览</button>
+                </div>
+                <button id="save-about-btn" class="btn btn-primary btn-small" type="button">保存</button>
+              </div>
             </div>
             <div class="about-meta">
               <label class="meta-field"><span>标题</span>
@@ -250,8 +271,8 @@
   <div id="modal-root" class="modal-root" hidden></div>
   <button id="focus-exit" class="focus-exit" type="button" aria-label="退出专注模式">退出专注 · Esc</button>
 
-  <script src="./github.js?v=2"></script>
-  <script src="./md.js?v=2"></script>
-  <script src="./app.js?v=2"></script>
+  <script src="./github.js?v=3"></script>
+  <script src="./md.js?v=3"></script>
+  <script src="./app.js?v=3"></script>
 </body>
 </html>

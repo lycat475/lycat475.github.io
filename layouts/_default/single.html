@@ -30,7 +30,7 @@
         {{ .Content }}
       </div>
       {{ with .Params.github }}
-      <p class="page-cta"><a class="btn" href="{{ . }}" rel="me noopener" target="_blank">GitHub ↗</a></p>
+      <p class="page-cta"><a class="btn" href="{{ . }}" rel="me noopener noreferrer" target="_blank">GitHub ↗</a></p>
       {{ end }}
       {{ if eq .Section "posts" }}{{ partial "sign.html" . }}{{ end }}
     </div>
