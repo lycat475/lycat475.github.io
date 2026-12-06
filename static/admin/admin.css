@@ -549,6 +549,8 @@ html.theme-vt::view-transition-group(root) { animation: none; }
   font-size: .9em; letter-spacing: .04em;
 }
 .post-item-badge.is-draft { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--rule)); }
+.post-item-badge.is-syncing { color: var(--ink-soft); border-style: dashed; }
+.post-item-badge.is-sync-err { color: #b9382c; border-color: color-mix(in srgb, #b9382c 45%, var(--rule)); }
 .post-item.is-dirty .post-item-title::after {
   content: "";
   display: inline-block;

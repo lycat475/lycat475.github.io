@@ -39,6 +39,14 @@
     draftTimer: null,
     editors: { post: null, about: null },
 
+    sync: {
+      seq: 0,
+      pending: 0,
+      slugSeq: Object.create(null),
+      status: Object.create(null),
+      failedAttachments: Object.create(null)
+    },
+
     gallery: {
       loaded: false,
       loading: false,
@@ -783,6 +791,11 @@
     state.site.savingNow = false;
     state.site.savingLinks = false;
     state.site.savingConfig = false;
+    state.sync.seq = 0;
+    state.sync.pending = 0;
+    state.sync.slugSeq = Object.create(null);
+    state.sync.status = Object.create(null);
+    state.sync.failedAttachments = Object.create(null);
     emptyEditor('登录后载入文章…');
     showLogin('');
     toast('已退出，本地 Token 已清除。');
@@ -817,7 +830,8 @@
     var html = '';
     posts.forEach(function (post) {
       var active = state.current && state.current.slug === post.slug && state.current.mode === 'edit';
-      var dirty = (active && state.dirty) || hasDraft(post.slug);
+      var syncState = state.sync.status[post.slug] || '';
+      var dirty = (active && state.dirty) || (!syncState && hasDraft(post.slug));
       var date = shortDate(post.date);
       html += '<li><button class="post-item' + (active ? ' is-active' : '') + (dirty ? ' is-dirty' : '') +
         '" type="button" data-slug="' + esc(post.slug) + '">' +
@@ -825,20 +839,56 @@
         '<span class="post-item-meta">' +
         (date ? '<span class="post-item-date">' + esc(date) + '</span>' : '<span>无日期</span>') +
         (post.draft ? '<span class="post-item-badge is-draft">草稿</span>' : '') +
+        (syncState === 'syncing' ? '<span class="post-item-badge is-syncing">同步中…</span>' : '') +
+        (syncState === 'error' ? '<span class="post-item-badge is-sync-err">待同步</span>' : '') +
         (dirty ? '<span>未保存</span>' : '') +
         '</span></button></li>';
     });
     els.postList.innerHTML = html;
   }
 
-  function loadPosts(openFirst) {
+  function upsertLocalPostEntry(slug, meta, content, images) {
+    var entry = {
+      slug: slug,
+      title: meta.title || slug,
+      description: meta.description || '',
+      date: meta.date || '',
+      draft: !!meta.draft,
+      content: content,
+      images: (images || []).slice()
+    };
+    var idx = -1;
+    for (var i = 0; i < state.posts.length; i++) {
+      if (state.posts[i].slug === slug) { idx = i; break; }
+    }
+    if (idx !== -1) state.posts[idx] = entry;
+    else state.posts.unshift(entry);
+    state.posts.sort(function (a, b) {
+      return String(b.date || '').localeCompare(String(a.date || ''));
+    });
+    return entry;
+  }
+
+  function loadPosts(openFirst, options) {
+    options = options || {};
     if (state.postsLoading && state.postsPromise) return state.postsPromise;
 
     state.postsLoading = true;
-    if (els.postList) els.postList.innerHTML = '<li class="sidebar-empty">正在载入文章…</li>';
+    if (!options.silent && els.postList) {
+      els.postList.innerHTML = '<li class="sidebar-empty">正在载入文章…</li>';
+    }
 
     state.postsPromise = GH.listPosts().then(function (posts) {
-      state.posts = posts || [];
+      var list = (posts || []).slice();
+      // 合并仍在本地待同步/同步中的文章，避免远端旧列表覆盖本地乐观状态。
+      var bySlug = Object.create(null);
+      list.forEach(function (p, idx) { bySlug[p.slug] = idx; });
+      state.posts.forEach(function (localPost) {
+        if (!state.sync.status[localPost.slug]) return;
+        if (bySlug[localPost.slug] != null) list[bySlug[localPost.slug]] = localPost;
+        else list.unshift(localPost);
+      });
+      state.posts = list;
       state.postsLoaded = true;
       renderPostList();
 
@@ -852,10 +902,12 @@
       return state.posts;
     }).catch(function (err) {
       state.postsLoaded = true;
-      if (els.postList) {
-        els.postList.innerHTML = '<li class="sidebar-empty">文章载入失败：' + esc(friendlyError(err)) + '</li>';
+      if (!options.silent) {
+        if (els.postList) {
+          els.postList.innerHTML = '<li class="sidebar-empty">文章载入失败：' + esc(friendlyError(err)) + '</li>';
+        }
+        toast(friendlyError(err), 'error');
       }
-      toast(friendlyError(err), 'error');
       return [];
     }).then(function (posts) {
       state.postsLoading = false;
@@ -881,9 +933,14 @@
     }
   }
 
+  function syncSaveButtonLabel() {
+    if (!els.savePostBtn) return;
+    els.savePostBtn.textContent = (els.fieldDraft && els.fieldDraft.checked) ? '保存草稿' : '保存发布';
+  }
+
   function selectPost(slug) {
-    if (state.saving || state.deleting) {
-      toast('正在提交改动，请稍候。');
+    if (state.deleting) {
+      toast('正在删除文章，请稍候。');
       return;
     }
 
@@ -964,7 +1021,10 @@
       els.editorInput.placeholder = '在这里写 Markdown…';
     }
     if (els.deletePostBtn) els.deletePostBtn.disabled = false;
-    setStatus(meta.draft ? '草稿' : '已发布');
+    var postSync = state.sync.status[post.slug];
+    setStatus(postSync === 'syncing' ? '已存本地 · 后台同步中…' :
+      (postSync === 'error' ? '云同步失败（已存本地）' : (meta.draft ? '草稿' : '已发布')));
+    syncSaveButtonLabel();
     updateSlugLabel();
     renderPostList();
     renderAttachmentBar();
@@ -1005,6 +1065,7 @@
     }
     if (els.deletePostBtn) els.deletePostBtn.disabled = true;
     setStatus('新文章');
+    syncSaveButtonLabel();
     updateSlugLabel();
     renderPostList();
     renderAttachmentBar();
@@ -1047,11 +1108,13 @@
   }
 
   function maybeRestoreDraft(slug) {
+    if (state.sync.status[slug]) return;
     var key = DRAFT_PREFIX + slug;
     var draft = readDraft(key);
     if (!draft) return;
 
-    var unchanged = draft.body === (els.editorInput ? els.editorInput.value : '') &&
+    var curBody = els.editorInput ? els.editorInput.value : '';
+    var unchanged = String(draft.body || '').replace(/\n+$/, '') === curBody.replace(/\n+$/, '') &&
       draft.title === (els.fieldTitle ? els.fieldTitle.value : '') &&
       draft.description === (els.fieldDescription ? els.fieldDescription.value : '') &&
       draft.date === (els.fieldDate ? els.fieldDate.value : '') &&
@@ -1673,7 +1736,7 @@
   }
 
   function savePost() {
-    if (!state.current || state.saving) return Promise.resolve();
+    if (!state.current) return Promise.resolve();
     var values = formValues();
     if (values.date) {
       values.date = normalizePostDate(values.date);
@@ -1714,76 +1777,131 @@
 
     var content = MD.buildFrontMatter(meta, values.body);
     var base = 'content/posts/' + slug;
+
+    // 合并此前云同步失败暂存的附件 + 本次新增附件（按文件名去重）
+    var carry = state.sync.failedAttachments[slug] || [];
+    var currentAtts = state.current.attachments || [];
+    var attByName = Object.create(null);
+    var attachments = [];
+    carry.concat(currentAtts).forEach(function (item) {
+      if (!item || !item.name || !item.base64) return;
+      if (attByName[item.name]) return;
+      attByName[item.name] = true;
+      attachments.push(item);
+    });
+
     var upserts = [{ path: base + '/index.md', content: content }];
-    (state.current.attachments || []).forEach(function (item) {
+    attachments.forEach(function (item) {
       upserts.push({ path: base + '/' + item.name, content: item.base64, encoding: 'base64' });
     });
 
     var isNew = state.current.mode === 'new';
     var oldSlug = state.current.slug;
-    var pendingCount = (state.current.attachments || []).length;
+    var pendingCount = attachments.length;
 
-    state.saving = true;
-    if (els.savePostBtn) {
-      els.savePostBtn.disabled = true;
-      els.savePostBtn.textContent = '提交中…';
-    }
-    setStatus('正在提交…');
+    // 1. 优先同步保存到本地（0ms 落盘），立即可切换文章/模块或继续写作
+    window.clearTimeout(state.draftTimer);
+    var localPayload = {
+      title: values.title,
+      description: values.description,
+      date: values.date,
+      draft: !!values.draft,
+      tags: tagsText(values.tags),
+      body: values.body,
+      pending: [],
+      savedAt: Date.now()
+    };
+    var localSaved = writeJson(DRAFT_PREFIX + slug, localPayload);
+    if (isNew) clearDraft('__new__');
+    if (oldSlug && oldSlug !== slug) clearDraft(oldSlug);
 
-    return GH.commitFiles({
-      message: (isNew ? 'post: 新建 ' : 'post: 更新 ') + slug,
-      upserts: upserts
-    }).then(function () {
-      var newImages = (state.current.attachments || []).map(function (item) {
-        return {
-          name: item.name,
-          path: base + '/' + item.name,
-          size: item.size,
-          url: item.dataUrl
-        };
-      });
-
-      state.current = {
-        mode: 'edit',
-        slug: slug,
-        meta: meta,
-        original: state.current.original,
-        existingImages: state.current.existingImages.concat(newImages),
-        attachments: []
+    var newImages = attachments.map(function (item) {
+      return {
+        name: item.name,
+        path: base + '/' + item.name,
+        size: item.size,
+        url: item.dataUrl
       };
-      state.dirty = false;
+    });
+    var existingMap = Object.create(null);
+    var mergedImages = [];
+    (state.current.existingImages || []).concat(newImages).forEach(function (img) {
+      if (!img || !img.name || existingMap[img.name]) return;
+      existingMap[img.name] = true;
+      mergedImages.push(img);
+    });
 
-      if (els.fieldSlug) {
-        els.fieldSlug.value = slug;
-        els.fieldSlug.readOnly = true;
-      }
-      if (els.deletePostBtn) els.deletePostBtn.disabled = false;
+    var localEntry = upsertLocalPostEntry(slug, meta, content, mergedImages);
+    state.current = {
+      mode: 'edit',
+      slug: slug,
+      meta: meta,
+      original: localEntry,
+      existingImages: mergedImages,
+      attachments: []
+    };
+    state.dirty = false;
 
-      clearDraft('__new__');
-      clearDraft(oldSlug);
-      clearDraft(slug);
+    if (els.fieldSlug) {
+      els.fieldSlug.value = slug;
+      els.fieldSlug.readOnly = true;
+    }
+    if (els.deletePostBtn) els.deletePostBtn.disabled = false;
 
-      setStatus('已保存 ' + timeText());
-      updateSlugLabel();
-      renderAttachmentBar();
-      schedulePreview(0);
+    var seq = ++state.sync.seq;
+    state.sync.slugSeq[slug] = seq;
+    state.sync.status[slug] = 'syncing';
+    state.sync.pending++;
+    delete state.sync.failedAttachments[slug];
 
-      toast('已提交 · ' + slug + (pendingCount ? ' · ' + pendingCount + ' 张图片' : ''), 'success');
-      startDeployPolling();
+    setStatus(localSaved ? '已存本地 · 后台同步中…' : '正在后台同步…');
+    syncSaveButtonLabel();
+    updateSlugLabel();
+    renderPostList();
+    renderAttachmentBar();
+    schedulePreview(0);
 
-      return loadPosts(false).then(function () {
-        syncCurrentFromList();
-        renderPostList();
+    toast(
+      (localSaved ? (meta.draft ? '草稿已存本地' : '已存本地') : '本地存储受限') +
+      '，后台静默同步云端中…' + (pendingCount ? '（含 ' + pendingCount + ' 张图片）' : ''),
+      'success'
+    );
+
+    // 2. 后台串行静默同步到 GitHub（与其他保存共享 commitQueue，不抢 HEAD）
+    return enqueueCommit(function () {
+      return GH.commitFiles({
+        message: (isNew ? 'post: 新建 ' : 'post: 更新 ') + slug,
+        upserts: upserts
       });
-    }).catch(function (err) {
-      setStatus('保存失败');
-      toast(friendlyError(err), 'error');
     }).then(function () {
-      state.saving = false;
-      if (els.savePostBtn) {
-        els.savePostBtn.disabled = false;
-        els.savePostBtn.textContent = '保存发布';
+      state.sync.pending = Math.max(0, state.sync.pending - 1);
+      var isLatest = state.sync.slugSeq[slug] === seq;
+      if (isLatest) {
+        delete state.sync.status[slug];
+        var editingSameDirty = state.current && state.current.slug === slug && state.dirty;
+        if (!editingSameDirty) {
+          clearDraft(slug);
+          if (state.current && state.current.slug === slug) {
+            setStatus('已同步云端 ' + timeText());
+          }
+        }
       }
+      renderPostList();
+      startDeployPolling();
+      if (state.sync.pending === 0 && !state.postsLoading) {
+        return loadPosts(false, { silent: true });
+      }
+    }).catch(function (err) {
+      state.sync.pending = Math.max(0, state.sync.pending - 1);
+      if (state.sync.slugSeq[slug] === seq) {
+        state.sync.status[slug] = 'error';
+        if (attachments.length) state.sync.failedAttachments[slug] = attachments;
+        if (state.current && state.current.slug === slug && !state.dirty) {
+          setStatus('云同步失败（已存本地）');
+        }
+      }
+      renderPostList();
+      toast('后台云同步失败，改动已保存在本地：' + friendlyError(err), 'error');
     });
   }
 
@@ -1810,12 +1928,16 @@
         els.deletePostBtn.textContent = '删除中…';
       }
 
-      GH.commitFiles({
-        message: 'post: 删除 ' + slug,
-        deletes: deletes
+      enqueueCommit(function () {
+        return GH.commitFiles({
+          message: 'post: 删除 ' + slug,
+          deletes: deletes
+        });
       }).then(function () {
         clearDraft(slug);
         clearDraft('__new__');
+        delete state.sync.status[slug];
+        delete state.sync.failedAttachments[slug];
         state.current = null;
         state.dirty = false;
         emptyEditor('文章已删除。');
@@ -2197,9 +2319,11 @@
     }
     if (state.editors.about) state.editors.about.setSaveState('提交中…');
 
-    return GH.commitFiles({
-      message: 'about: 更新关于页',
-      upserts: [{ path: state.about.path, content: content }]
+    return enqueueCommit(function () {
+      return GH.commitFiles({
+        message: 'about: 更新关于页',
+        upserts: [{ path: state.about.path, content: content }]
+      });
     }).then(function () {
       state.about.meta = meta;
       state.about.body = els.aboutInput ? els.aboutInput.value : '';
@@ -3189,7 +3313,7 @@
 
   // 优先 execCommand('insertText')：浏览器会把它并进原生撤销栈（Ctrl+Z）。
   function replaceRange(ta, start, end, text, selectStart, selectEnd) {
-    if (!ta) return;
+    if (!ta || ta.disabled) return;
     ta.focus();
     ta.setSelectionRange(start, end);
     var ok = false;
@@ -3234,6 +3358,13 @@
       return;
     }
 
+    if (unwrap && start >= open.length &&
+        value.slice(start - open.length, start) === open &&
+        value.slice(end, end + close.length) === close) {
+      replaceRange(ta, start - open.length, end + close.length, '', start - open.length, start - open.length);
+      return;
+    }
+
     var ph = placeholder || '';
     replaceRange(ta, start, end, open + ph + close, start + open.length, start + open.length + ph.length);
   }
@@ -3250,10 +3381,11 @@
     var prefix = hashes + ' ';
     var exactRe = new RegExp('^' + hashes + '[ \\t]+');
     transformSelectedLines(ta, function (lines) {
-      var content = lines.filter(function (line) { return line.trim(); });
-      var all = content.length > 0 && content.every(function (line) { return exactRe.test(line); });
+      var nonEmpty = lines.filter(function (line) { return line.trim(); });
+      var targetLines = nonEmpty.length > 0 ? nonEmpty : lines;
+      var all = targetLines.length > 0 && targetLines.every(function (line) { return exactRe.test(line); });
       return lines.map(function (line) {
-        if (!line.trim()) return line;
+        if (nonEmpty.length > 0 && !line.trim()) return line;
         if (all) return line.replace(exactRe, '');
         return prefix + line.replace(/^#{1,6}[ \t]+/, '');
       });
@@ -3262,10 +3394,11 @@
 
   function applyLinePrefix(ta, prefix, testRe, stripRe) {
     transformSelectedLines(ta, function (lines) {
-      var content = lines.filter(function (line) { return line.trim(); });
-      var all = content.length > 0 && content.every(function (line) { return testRe.test(line); });
+      var nonEmpty = lines.filter(function (line) { return line.trim(); });
+      var targetLines = nonEmpty.length > 0 ? nonEmpty : lines;
+      var all = targetLines.length > 0 && targetLines.every(function (line) { return testRe.test(line); });
       return lines.map(function (line) {
-        if (!line.trim()) return line;
+        if (nonEmpty.length > 0 && !line.trim()) return line;
         if (all) return line.replace(testRe, '');
         return prefix + line.replace(stripRe, '');
       });
@@ -3276,11 +3409,12 @@
     var testRe = /^\d+[.)][ \t]+/;
     var stripRe = /^(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|>\s?)/;
     transformSelectedLines(ta, function (lines) {
-      var content = lines.filter(function (line) { return line.trim(); });
-      var all = content.length > 0 && content.every(function (line) { return testRe.test(line); });
+      var nonEmpty = lines.filter(function (line) { return line.trim(); });
+      var targetLines = nonEmpty.length > 0 ? nonEmpty : lines;
+      var all = targetLines.length > 0 && targetLines.every(function (line) { return testRe.test(line); });
       var num = 1;
       return lines.map(function (line) {
-        if (!line.trim()) return line;
+        if (nonEmpty.length > 0 && !line.trim()) return line;
         if (all) return line.replace(testRe, '');
         return (num++) + '. ' + line.replace(stripRe, '');
       });
@@ -3292,11 +3426,12 @@
     var checkedRe = /^[-*+][ \t]+\[[xX]\][ \t]+/;
     var stripRe = /^(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|>\s?)/;
     transformSelectedLines(ta, function (lines) {
-      var content = lines.filter(function (line) { return line.trim(); });
-      var allUnchecked = content.length > 0 && content.every(function (line) { return uncheckedRe.test(line); });
-      var allChecked = content.length > 0 && content.every(function (line) { return checkedRe.test(line); });
+      var nonEmpty = lines.filter(function (line) { return line.trim(); });
+      var targetLines = nonEmpty.length > 0 ? nonEmpty : lines;
+      var allUnchecked = targetLines.length > 0 && targetLines.every(function (line) { return uncheckedRe.test(line); });
+      var allChecked = targetLines.length > 0 && targetLines.every(function (line) { return checkedRe.test(line); });
       return lines.map(function (line) {
-        if (!line.trim()) return line;
+        if (nonEmpty.length > 0 && !line.trim()) return line;
         if (allUnchecked) return line.replace(uncheckedRe, '- [x] ');
         if (allChecked) return line.replace(checkedRe, '');
         return '- [ ] ' + line.replace(stripRe, '');
@@ -3378,8 +3513,10 @@
     var fence = '```';
     var info = lang === 'plain' ? '' : lang;
     var lead = start > 0 && value.charAt(start - 1) !== '\n' ? '\n' : '';
-    var text = lead + fence + info + '\n' + selected +
-      (selected && selected.charAt(selected.length - 1) !== '\n' ? '\n' : '') + fence + '\n';
+    var body = selected
+      ? selected + (selected.charAt(selected.length - 1) !== '\n' ? '\n' : '')
+      : '\n';
+    var text = lead + fence + info + '\n' + body + fence + '\n';
     var innerStart = start + lead.length + fence.length + info.length + 1;
     replaceRange(ta, start, end, text, innerStart, innerStart + selected.length);
   }
@@ -4123,6 +4260,21 @@
       if (cmdButtons.ul) cmdButtons.ul.classList.toggle('is-active', /^[-*+][ \t]+(?!\[[ xX]\])/.test(line));
       if (cmdButtons.ol) cmdButtons.ol.classList.toggle('is-active', /^\d+[.)][ \t]+/.test(line));
       if (cmdButtons.task) cmdButtons.task.classList.toggle('is-active', /^[-*+][ \t]+\[[ xX]\][ \t]+/.test(line));
+
+      var selEnd = ta.selectionEnd == null ? pos : ta.selectionEnd;
+      function hasWrap(mark) {
+        return pos >= mark.length &&
+          value.slice(pos - mark.length, pos) === mark &&
+          value.slice(selEnd, selEnd + mark.length) === mark;
+      }
+      var isBI = hasWrap('***');
+      var isB = !isBI && hasWrap('**');
+      var isI = !isBI && !isB && hasWrap('*');
+      if (cmdButtons.bolditalic) cmdButtons.bolditalic.classList.toggle('is-active', isBI);
+      if (cmdButtons.bold) cmdButtons.bold.classList.toggle('is-active', isB);
+      if (cmdButtons.italic) cmdButtons.italic.classList.toggle('is-active', isI);
+      if (cmdButtons.strike) cmdButtons.strike.classList.toggle('is-active', hasWrap('~~'));
+      if (cmdButtons.code) cmdButtons.code.classList.toggle('is-active', hasWrap('`'));
     }
 
     return { syncState: syncState };
@@ -4428,10 +4580,12 @@
     }
 
     on(els.logoutBtn, 'click', function () {
-      if (hasAnyDirty() || state.gallery.pending.length) {
+      if (hasAnyDirty() || state.sync.pending > 0 || state.gallery.pending.length) {
         confirmDialog({
           title: '退出写作台',
-          text: '还有未保存的改动/待上传照片，退出会丢失这些未提交内容。',
+          text: state.sync.pending > 0
+            ? '仍有改动正在后台同步到云端，现在退出会中断同步，确定继续吗？'
+            : '还有未保存的改动/待上传照片，退出会丢失这些未提交内容。',
           confirmText: '仍然退出',
           danger: true
         }).then(function (ok) { if (ok) doLogout(); });
@@ -4544,7 +4698,7 @@
     });
 
     window.addEventListener('beforeunload', function (event) {
-      if (hasAnyDirty() || state.gallery.pending.length) {
+      if (hasAnyDirty() || state.sync.pending > 0 || state.gallery.pending.length) {
         event.preventDefault();
         event.returnValue = '';
       }
@@ -4598,7 +4752,10 @@
     [els.fieldTitle, els.fieldDescription, els.fieldDate, els.fieldDraft, els.fieldTags].forEach(function (field) {
       if (!field) return;
       var eventName = field.type === 'checkbox' ? 'change' : 'input';
-      on(field, eventName, function () { markDirty(); });
+      on(field, eventName, function () {
+        if (field === els.fieldDraft) syncSaveButtonLabel();
+        markDirty();
+      });
     });
 
     on(els.fieldSlug, 'input', function () {
