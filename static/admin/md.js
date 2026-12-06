@@ -233,21 +233,13 @@
         escapeHtml(href) + '</a>');
     });
 
-    // 7. GFM / CommonMark 硬换行（行尾两个空格或反斜杠 + 换行）。
-    text = text.replace(/(?: {2,}|\\)\n/g, function () { return token('<br>'); });
+    // 7. 换行：与 Hugo Goldmark hardWraps = true 对齐，单次回车直接渲染为 <br>。
+    text = text.replace(/(?:[ \t]+|\\)?\n/g, function () { return token('<br>'); });
 
     // 8. 其余文本整体转义。
     var s = escapeHtml(text);
 
-    // 9. 弱换行：中文之间直接相连，英文之间补空格。
-    s = s.replace(/\n/g, function (_, offset, whole) {
-      var prev = whole.charAt(offset - 1);
-      var next = whole.charAt(offset + 1);
-      if (isCJK(prev) && isCJK(next)) return '';
-      return ' ';
-    });
-
-    // 10. 强调（先粗斜体再粗体再斜体）。Token 内的内容不会被这些正则碰到。
+    // 9. 强调（先粗斜体再粗体再斜体）。Token 内的内容不会被这些正则碰到。
     s = s.replace(/\*\*\*(?=\S)([^\n]*?\S)\*\*\*/g, '<strong><em>$1</em></strong>');
     s = s.replace(/___(?=\S)([^\n]*?\S)___/g, '<strong><em>$1</em></strong>');
     s = s.replace(/\*\*(?=\S)([^\n]*?\S)\*\*/g, '<strong>$1</strong>');
