@@ -601,6 +601,9 @@
     }
 
     if (p === 'content/about/index.md') return p;
+    if (p === 'data/now.toml') return p;
+    if (p === 'data/links.toml') return p;
+    if (p === 'hugo.toml') return p;
     throw new Error('拒绝提交白名单之外的路径：' + p);
   }
 

@@ -2,8 +2,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ if .IsHome }}{{ site.Title }}{{ else }}{{ .Title }} · {{ site.Title }}{{ end }}</title>
 <meta name="description" content="{{ with .Description }}{{ . }}{{ else }}{{ site.Params.intro }}{{ end }}">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#faf5ec">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#14110f">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#faf8f4">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#090808">
 {{/* Open Graph / Twitter 卡片：分享到微信、TG、X 时用的预览 */}}
 {{ $ogDesc := or .Description site.Params.intro }}
 {{ $ogTitle := cond .IsHome site.Title (printf "%s · %s" .Title site.Title) }}
@@ -27,9 +27,6 @@
 <meta name="twitter:description" content="{{ $ogDesc }}">
 <meta name="twitter:image" content="{{ $ogImage }}">
 <link rel="canonical" href="{{ .Permalink }}">
-{{ if .IsHome }}{{ with partial "masthead-image.html" . }}
-<link rel="preload" as="image" href="{{ .src }}" imagesrcset="{{ .srcset }}" imagesizes="{{ .sizes }}" fetchpriority="high" type="image/webp">
-{{ end }}{{ end }}
 {{/* 首屏主题脚本外置：同步加载，保证在 CSS/首屏渲染前执行且不闪白。 */}}
 <script src="{{ "js/theme-init.js" | relURL }}?v={{ partial "asset-v.html" "js/theme-init.js" }}"></script>
 <link rel="icon" href="{{ "favicon.ico" | relURL }}?v={{ partial "asset-v.html" "favicon.ico" }}" sizes="16x16 32x32 48x48">

@@ -20,6 +20,10 @@ enableRobotsTXT = true
   intro = 'A new CTFer && a photography beginner'
   author = 'lycat475'
   signNote = 'by lycat475'
+  # 首页相册展墙精选 5 张（第 1 张为左侧主图，建议竖图；留空或缺失时自动跨全相册均匀补齐）
+  homeGallery = ['p22.jpg', 'p10.jpg', 'p11.jpg', 'p02.jpg', 'p09.jpg']
+  # 首页命令行 cat flag 彩蛋（构建时自动 base64 编码；留空即关闭）
+  termFlag = 'flag{welcome_to_lycat475_blog}'
 
   # 上线开关：true 时全站只显示「准备中」页面
   holding = false
@@ -48,6 +52,10 @@ enableRobotsTXT = true
   name = '相册'
   pageRef = '/gallery'
   weight = 20
+[[menus.main]]
+  name = '友链'
+  pageRef = '/links'
+  weight = 25
 [[menus.main]]
   name = '关于'
   pageRef = '/about'

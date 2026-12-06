@@ -1,0 +1,8 @@
+# 友链数据（随时按下方示例新增 [[items]] 即可；首页友链栏与 /links/ 页共用）
+# 写法示例：
+# [[items]]
+#   name = '朋友站点名'
+#   url = 'https://example.com'
+#   note = '一句话说明（可选）'
+
+items = []

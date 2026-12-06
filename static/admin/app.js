@@ -56,10 +56,27 @@
       loaded: false,
       loading: false,
       promise: null,
+      dirty: false,
       path: 'content/about/index.md',
       meta: {},
       body: '',
       images: Object.create(null)
+    },
+
+    site: {
+      loaded: false,
+      loading: false,
+      promise: null,
+      now: [],
+      links: [],
+      hugoRaw: '',
+      dirtyNow: false,
+      dirtyLinks: false,
+      dirtyConfig: false,
+      commitQueue: Promise.resolve(),
+      savingNow: false,
+      savingLinks: false,
+      savingConfig: false
     },
 
     deploy: {
@@ -137,6 +154,27 @@
     els.aboutInput = $id('about-input');
     els.aboutPreview = $id('about-preview');
     els.saveAboutBtn = $id('save-about-btn');
+
+    els.nowList = $id('now-list');
+    els.nowStatus = $id('now-status');
+    els.addNowBtn = $id('add-now-btn');
+    els.saveNowBtn = $id('save-now-btn');
+    els.linksList = $id('links-list');
+    els.linksStatus = $id('links-status');
+    els.addLinkBtn = $id('add-link-btn');
+    els.saveLinksBtn = $id('save-links-btn');
+    els.saveConfigBtn = $id('save-config-btn');
+    els.cfgStatus = $id('cfg-status');
+    els.cfgTitle = $id('cfg-title');
+    els.cfgH1 = $id('cfg-h1');
+    els.cfgIntro = $id('cfg-intro');
+    els.cfgAuthor = $id('cfg-author');
+    els.cfgSign = $id('cfg-sign');
+    els.cfgFlag = $id('cfg-flag');
+    els.cfgGallery = $id('cfg-gallery');
+    els.cfgHolding = $id('cfg-holding');
+    els.cfgHoldingTitle = $id('cfg-holding-title');
+    els.cfgHoldingNote = $id('cfg-holding-note');
   }
 
   /* ============================================================
@@ -531,7 +569,7 @@
       else tab.removeAttribute('aria-current');
     });
 
-    ['posts', 'gallery', 'about'].forEach(function (key) {
+    ['posts', 'gallery', 'about', 'site'].forEach(function (key) {
       var section = $id('view-' + key);
       if (!section) return;
       var active = key === name;
@@ -542,6 +580,7 @@
     setSidebar(false);
     if (name === 'gallery') loadGallery();
     if (name === 'about' && !state.about.loaded) loadAbout();
+    if (name === 'site' && !state.site.loaded) loadSiteData();
   }
 
   function closeModal(value) {
@@ -609,6 +648,11 @@
         }
       });
     });
+  }
+
+  function hasAnyDirty() {
+    return !!(state.dirty || state.about.dirty ||
+      state.site.dirtyNow || state.site.dirtyLinks || state.site.dirtyConfig);
   }
 
   function guardDirty() {
@@ -722,9 +766,23 @@
     state.gallery.pending = [];
     state.gallery.deleted = Object.create(null);
     state.about.loaded = false;
+    state.about.dirty = false;
     state.about.meta = {};
     state.about.body = '';
     state.about.images = Object.create(null);
+    state.site.loaded = false;
+    state.site.loading = false;
+    state.site.promise = null;
+    state.site.now = [];
+    state.site.links = [];
+    state.site.hugoRaw = '';
+    state.site.dirtyNow = false;
+    state.site.dirtyLinks = false;
+    state.site.dirtyConfig = false;
+    state.site.commitQueue = Promise.resolve();
+    state.site.savingNow = false;
+    state.site.savingLinks = false;
+    state.site.savingConfig = false;
     emptyEditor('登录后载入文章…');
     showLogin('');
     toast('已退出，本地 Token 已清除。');
@@ -2049,6 +2107,7 @@
       if (els.aboutTitle) els.aboutTitle.value = parsed.meta.title != null ? String(parsed.meta.title) : '';
       if (els.aboutGithub) els.aboutGithub.value = parsed.meta.github != null ? String(parsed.meta.github) : '';
       if (els.aboutInput) els.aboutInput.value = parsed.body;
+      state.about.dirty = false;
       renderAboutPreview();
       if (state.editors.about) state.editors.about.setSaveState('已载入');
       return parsed;
@@ -2060,6 +2119,7 @@
         if (els.aboutTitle) els.aboutTitle.value = '';
         if (els.aboutGithub) els.aboutGithub.value = '';
         if (els.aboutInput) els.aboutInput.value = '';
+        state.about.dirty = false;
         renderAboutPreview();
         if (state.editors.about) state.editors.about.setSaveState('未保存');
         toast('关于页文件还不存在，保存后会创建。');
@@ -2126,6 +2186,7 @@
     }).then(function () {
       state.about.meta = meta;
       state.about.body = els.aboutInput ? els.aboutInput.value : '';
+      state.about.dirty = false;
       if (state.editors.about) state.editors.about.setSaveState('已保存 ' + timeText());
       toast('关于页已提交', 'success');
       startDeployPolling();
@@ -2138,6 +2199,807 @@
         els.saveAboutBtn.textContent = '保存';
       }
     });
+  }
+
+  /* ============================================================
+     站点：近期动态 / 友链 / 站点配置
+     ============================================================ */
+
+  var NOW_HEADER = '# 首页「近期动态 / Now」短记数据（按列表顺序展示前 5 条）\n' +
+    '# 每条使用一个 [[items]] 区块\n';
+  var LINKS_HEADER = '# 友链数据（首页友链栏与 /links/ 页共用）\n' +
+    '# 每条使用一个 [[items]] 区块\n';
+  var PARAM_KEYS = ['name', 'h1', 'intro', 'author', 'signNote', 'homeGallery',
+    'termFlag', 'holding', 'holdingTitle', 'holdingNote'];
+
+  function escapeTomlString(str) {
+    return '"' + String(str == null ? '' : str)
+      .replace(/\\/g, '\\\\')
+      .replace(/"/g, '\\"')
+      .replace(/\n/g, '\\n')
+      .replace(/\r/g, '\\r')
+      .replace(/\t/g, '\\t')
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, function (ch) {
+        return '\\u' + ('000' + ch.charCodeAt(0).toString(16)).slice(-4);
+      }) + '"';
+  }
+
+  function stripTomlComment(raw) {
+    var s = String(raw == null ? '' : raw);
+    var quote = '';
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i);
+      if (quote) {
+        if (quote === '"' && ch === '\\') { i++; continue; }
+        if (ch === quote) quote = '';
+        continue;
+      }
+      if (ch === '"' || ch === "'") { quote = ch; continue; }
+      if (ch === '#') return s.slice(0, i);
+    }
+    return s;
+  }
+
+  function splitTomlArray(inner) {
+    var items = [];
+    var current = '';
+    var quote = '';
+    for (var i = 0; i < inner.length; i++) {
+      var ch = inner.charAt(i);
+      if (quote) {
+        current += ch;
+        if (quote === '"' && ch === '\\') {
+          current += inner.charAt(++i);
+          continue;
+        }
+        if (ch === quote) quote = '';
+        continue;
+      }
+      if (ch === '"' || ch === "'") { quote = ch; current += ch; continue; }
+      if (ch === ',') {
+        if (current.trim()) items.push(current.trim());
+        current = '';
+        continue;
+      }
+      current += ch;
+    }
+    if (current.trim()) items.push(current.trim());
+    return items;
+  }
+
+  function parseTomlValue(raw) {
+    var v = stripTomlComment(raw).trim();
+    if (!v) return '';
+    if (v === 'true') return true;
+    if (v === 'false') return false;
+
+    if (v.charAt(0) === "'" && v.charAt(v.length - 1) === "'") {
+      return v.slice(1, -1);
+    }
+
+    if (v.charAt(0) === '"' && v.charAt(v.length - 1) === '"') {
+      var inner = v.slice(1, -1);
+      var out = '';
+      for (var i = 0; i < inner.length; i++) {
+        var ch = inner.charAt(i);
+        if (ch !== '\\') { out += ch; continue; }
+        var next = inner.charAt(++i);
+        if (next === 'n') out += '\n';
+        else if (next === 'r') out += '\r';
+        else if (next === 't') out += '\t';
+        else if (next === 'b') out += '\b';
+        else if (next === 'f') out += '\f';
+        else if (next === '"') out += '"';
+        else if (next === '\\') out += '\\';
+        else if (next === 'u' || next === 'U') {
+          var len = next === 'u' ? 4 : 8;
+          var hex = inner.substr(i + 1, len);
+          i += len;
+          var code = parseInt(hex, 16);
+          if (!isNaN(code) && code <= 0x10FFFF) {
+            out += String.fromCodePoint ? String.fromCodePoint(code) : String.fromCharCode(code);
+          }
+        } else {
+          out += next;
+        }
+      }
+      return out;
+    }
+
+    if (v.charAt(0) === '[' && v.charAt(v.length - 1) === ']') {
+      return splitTomlArray(v.slice(1, -1)).map(parseTomlValue);
+    }
+
+    return v;
+  }
+
+  function parseTomlItems(text) {
+    var lines = String(text == null ? '' : text).split(/\r?\n/);
+    var items = [];
+    var current = null;
+
+    lines.forEach(function (line) {
+      var clean = stripTomlComment(line).trim();
+      if (!clean) return;
+
+      if (/^\[\[items\]\]$/.test(clean)) {
+        current = Object.create(null);
+        items.push(current);
+        return;
+      }
+      if (clean.charAt(0) === '[') { current = null; return; }
+      if (!current) return;
+
+      var kv = /^([A-Za-z0-9_-]+)\s*=\s*(.*)$/.exec(clean);
+      if (!kv) return;
+      var key = kv[1];
+      if (key === '__proto__' || key === 'prototype' || key === 'constructor') return;
+      current[key] = parseTomlValue(kv[2]);
+    });
+
+    return items;
+  }
+
+  function buildNowToml(items) {
+    var list = (items || []).filter(function (item) {
+      return item && (String(item.date || '').trim() || String(item.text || '').trim());
+    });
+    var out = NOW_HEADER;
+    if (!list.length) return out + 'items = []\n';
+
+    list.forEach(function (item) {
+      out += '\n[[items]]\n';
+      out += '  date = ' + escapeTomlString(String(item.date || '').trim()) + '\n';
+      out += '  text = ' + escapeTomlString(String(item.text || '').trim()) + '\n';
+    });
+    return out;
+  }
+
+  function buildLinksToml(items) {
+    var list = (items || []).filter(function (item) {
+      return item && (String(item.name || '').trim() || String(item.url || '').trim() ||
+        String(item.note || '').trim());
+    });
+
+    for (var i = 0; i < list.length; i++) {
+      var url = String(list[i].url || '').trim();
+      if (!/^https?:\/\//i.test(url)) {
+        toast('友链「' + (String(list[i].name || '').trim() || '未命名') +
+          '」的网址需以 http:// 或 https:// 开头', 'error');
+        return null;
+      }
+    }
+
+    var out = LINKS_HEADER;
+    if (!list.length) return out + 'items = []\n';
+
+    list.forEach(function (item) {
+      var name = String(item.name || '').trim();
+      var link = String(item.url || '').trim();
+      var note = String(item.note || '').trim();
+      out += '\n[[items]]\n';
+      out += '  name = ' + escapeTomlString(name) + '\n';
+      out += '  url = ' + escapeTomlString(link) + '\n';
+      if (note) out += '  note = ' + escapeTomlString(note) + '\n';
+    });
+    return out;
+  }
+
+  function parseHugoConfig(text) {
+    var values = {
+      title: '', name: '', h1: '', intro: '', author: '', signNote: '',
+      homeGallery: [], termFlag: '', holding: false, holdingTitle: '', holdingNote: ''
+    };
+    var section = '';
+    var lines = String(text == null ? '' : text).split(/\r?\n/);
+
+    lines.forEach(function (line) {
+      var clean = stripTomlComment(line).trim();
+      if (!clean) return;
+
+      var table = /^\[\[([^\]]+)\]\]$/.exec(clean);
+      if (table) { section = table[1].trim(); return; }
+      var head = /^\[([^\]]+)\]$/.exec(clean);
+      if (head) { section = head[1].trim(); return; }
+
+      var kv = /^([A-Za-z0-9_-]+)\s*=\s*(.+)$/.exec(clean);
+      if (!kv) return;
+      var key = kv[1];
+
+      if (section === '' && key === 'title') {
+        values.title = String(parseTomlValue(kv[2]));
+        return;
+      }
+      if (section !== 'params') return;
+      if (PARAM_KEYS.indexOf(key) === -1) return;
+
+      var parsed = parseTomlValue(kv[2]);
+      if (key === 'homeGallery') {
+        values.homeGallery = Array.isArray(parsed) ? parsed.map(function (v) { return String(v); }) : [];
+      } else if (key === 'holding') {
+        values.holding = parsed === true;
+      } else {
+        values[key] = parsed == null ? '' : String(parsed);
+      }
+    });
+
+    return values;
+  }
+
+  function tomlStringArray(list) {
+    return '[' + (list || []).map(function (item) {
+      return escapeTomlString(String(item));
+    }).join(', ') + ']';
+  }
+
+  function replaceTomlLineValue(line, literal) {
+    var m = /^(\s*[A-Za-z0-9_-]+\s*=\s*)([\s\S]*)$/.exec(line);
+    if (!m) return null;
+
+    var rest = m[2];
+    var quote = '';
+    var cut = -1;
+    for (var i = 0; i < rest.length; i++) {
+      var ch = rest.charAt(i);
+      if (quote) {
+        if (quote === '"' && ch === '\\') { i++; continue; }
+        if (ch === quote) quote = '';
+        continue;
+      }
+      if (ch === '"' || ch === "'") { quote = ch; continue; }
+      if (ch === '#') { cut = i; break; }
+    }
+
+    if (cut === -1) return m[1] + literal;
+    var value = rest.slice(0, cut);
+    var trimmed = value.replace(/\s+$/, '');
+    return m[1] + literal + value.slice(trimmed.length) + rest.slice(cut);
+  }
+
+  function hasArrayClose(raw) {
+    var s = stripTomlComment(raw);
+    var quote = '';
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i);
+      if (quote) {
+        if (quote === '"' && ch === '\\') { i++; continue; }
+        if (ch === quote) quote = '';
+        continue;
+      }
+      if (ch === '"' || ch === "'") { quote = ch; continue; }
+      if (ch === ']') return true;
+    }
+    return false;
+  }
+
+  function patchHugoConfig(rawText, values) {
+    var source = String(rawText == null ? '' : rawText);
+    var eol = /\r\n/.test(source) ? '\r\n' : '\n';
+    var trailingNewline = /\r?\n$/.test(source);
+    var lines = source.split(/\r?\n/);
+    if (trailingNewline) lines.pop();
+
+    var v = values || {};
+    var titleValue = String(v.title != null ? v.title : '');
+    var section = '';
+    var paramsStart = -1;
+    var paramsEnd = -1;
+    var i;
+
+    // 先定位 [params] 区块，便于在区块末尾补入缺失键。
+    for (i = 0; i < lines.length; i++) {
+      var clean = stripTomlComment(lines[i]).trim();
+      var table = /^\[\[([^\]]+)\]\]$/.exec(clean);
+      var head = /^\[([^\]]+)\]$/.exec(clean);
+      if (!table && !head) continue;
+
+      if (section === 'params' && paramsEnd === -1) paramsEnd = i;
+      section = (table ? table[1] : head[1]).trim();
+      if (section === 'params' && paramsStart === -1) paramsStart = i + 1;
+    }
+    if (section === 'params' && paramsEnd === -1) paramsEnd = lines.length;
+
+    var found = Object.create(null);
+    found.title = false;
+    section = '';
+
+    for (i = 0; i < lines.length; i++) {
+      var lineClean = stripTomlComment(lines[i]).trim();
+      var lineTable = /^\[\[([^\]]+)\]\]$/.exec(lineClean);
+      var lineHead = /^\[([^\]]+)\]$/.exec(lineClean);
+      if (lineTable || lineHead) {
+        section = (lineTable ? lineTable[1] : lineHead[1]).trim();
+        continue;
+      }
+
+      var kv = /^\s*([A-Za-z0-9_-]+)\s*=/.exec(lines[i]);
+      if (!kv) continue;
+      var key = kv[1];
+
+      if (section === '' && key === 'title') {
+        var titleLine = replaceTomlLineValue(lines[i], escapeTomlString(titleValue));
+        if (titleLine != null) {
+          lines[i] = titleLine;
+          found.title = true;
+        }
+        continue;
+      }
+
+      if (section !== 'params' || PARAM_KEYS.indexOf(key) === -1) continue;
+
+      var literal;
+      if (key === 'homeGallery') {
+        literal = tomlStringArray(Array.isArray(v.homeGallery) ? v.homeGallery : []);
+      } else if (key === 'holding') {
+        literal = v.holding ? 'true' : 'false';
+      } else {
+        literal = escapeTomlString(String(v[key] != null ? v[key] : ''));
+      }
+
+      // 多行数组：吞并到闭合 ] 的行，整段替换成单行，避免残留元素行导致 TOML 语法错误。
+      if (key === 'homeGallery' && !hasArrayClose(lines[i])) {
+        var arrayEnd = -1;
+        for (var scan = i + 1; scan < lines.length; scan++) {
+          var scanClean = stripTomlComment(lines[scan]).trim();
+          if (hasArrayClose(lines[scan])) { arrayEnd = scan; break; }
+          if (/^\[/.test(scanClean)) break;   // 遇到下一个表头就放弃吞并
+        }
+        var openLine = replaceTomlLineValue(lines[i], literal);
+        var singleLine = openLine != null ? openLine : '  ' + key + ' = ' + literal;
+        if (arrayEnd !== -1) {
+          var removed = arrayEnd - i;
+          lines.splice(i, removed + 1, singleLine);
+          // 行数变少后同步修正 [params] 区块结束位置，避免后续插入越界。
+          if (paramsEnd > arrayEnd) paramsEnd -= removed;
+        } else {
+          lines[i] = singleLine;
+        }
+        found[key] = true;
+        continue;
+      }
+
+      var replaced = replaceTomlLineValue(lines[i], literal);
+      if (replaced != null) {
+        lines[i] = replaced;
+        found[key] = true;
+      }
+    }
+
+    var additions = [];
+    PARAM_KEYS.forEach(function (key) {
+      if (found[key]) return;
+      var literal;
+      if (key === 'homeGallery') {
+        literal = tomlStringArray(Array.isArray(v.homeGallery) ? v.homeGallery : []);
+      } else if (key === 'holding') {
+        literal = v.holding ? 'true' : 'false';
+      } else {
+        literal = escapeTomlString(String(v[key] != null ? v[key] : ''));
+      }
+      additions.push('  ' + key + ' = ' + literal);
+    });
+
+    if (paramsStart !== -1) {
+      if (additions.length) {
+        var insertAt = paramsEnd;
+        while (insertAt > paramsStart && !lines[insertAt - 1].trim()) insertAt--;
+        lines.splice.apply(lines, [insertAt, 0].concat(additions));
+      }
+    } else {
+      if (lines.length && lines[lines.length - 1].trim()) lines.push('');
+      lines.push('[params]');
+      additions.forEach(function (line) { lines.push(line); });
+    }
+
+    if (!found.title) lines.unshift('title = ' + escapeTomlString(titleValue));
+
+    var out = lines.join(eol);
+    if (trailingNewline || !out) out += eol;
+    return out;
+  }
+
+  function setSiteStatus(el, text, kind) {
+    if (!el) return;
+    el.textContent = text || '';
+    el.className = 'site-status' + (kind ? ' is-' + kind : '');
+  }
+
+  function markSiteDirty(kind) {
+    if (kind === 'now') {
+      state.site.dirtyNow = true;
+      setSiteStatus(els.nowStatus, '有未保存的改动');
+    } else if (kind === 'links') {
+      state.site.dirtyLinks = true;
+      setSiteStatus(els.linksStatus, '有未保存的改动');
+    } else {
+      state.site.dirtyConfig = true;
+      setSiteStatus(els.cfgStatus, '有未保存的改动');
+    }
+  }
+
+  function fillConfigForm(cfg) {
+    cfg = cfg || {};
+    if (els.cfgTitle) els.cfgTitle.value = cfg.name || cfg.title || '';
+    if (els.cfgH1) els.cfgH1.value = cfg.h1 || '';
+    if (els.cfgIntro) els.cfgIntro.value = cfg.intro || '';
+    if (els.cfgAuthor) els.cfgAuthor.value = cfg.author || '';
+    if (els.cfgSign) els.cfgSign.value = cfg.signNote || '';
+    if (els.cfgFlag) els.cfgFlag.value = cfg.termFlag || '';
+    if (els.cfgGallery) els.cfgGallery.value = (cfg.homeGallery || []).join(', ');
+    if (els.cfgHolding) els.cfgHolding.checked = !!cfg.holding;
+    if (els.cfgHoldingTitle) els.cfgHoldingTitle.value = cfg.holdingTitle || '';
+    if (els.cfgHoldingNote) els.cfgHoldingNote.value = cfg.holdingNote || '';
+  }
+
+  function makeSiteInput(value, placeholder, label) {
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'site-input';
+    input.value = value == null ? '' : String(value);
+    input.placeholder = placeholder || '';
+    input.autocomplete = 'off';
+    input.setAttribute('aria-label', label || '');
+    return input;
+  }
+
+  function makeSiteTextarea(value, placeholder, label) {
+    var area = document.createElement('textarea');
+    area.className = 'site-textarea';
+    area.value = value == null ? '' : String(value);
+    area.placeholder = placeholder || '';
+    area.rows = 2;
+    area.setAttribute('aria-label', label || '');
+    return area;
+  }
+
+  function makeSiteActions(kind, index, length) {
+    var wrap = document.createElement('div');
+    wrap.className = 'site-item-actions';
+    var actions = [
+      { action: 'up', text: '↑', label: '上移' },
+      { action: 'down', text: '↓', label: '下移' },
+      { action: 'delete', text: '×', label: '删除' }
+    ];
+    actions.forEach(function (item) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'site-item-btn' + (item.action === 'delete' ? ' is-danger' : '');
+      btn.textContent = item.text;
+      btn.title = item.label;
+      btn.setAttribute('aria-label', item.label);
+      btn.setAttribute('data-site-action', item.action);
+      btn.setAttribute('data-site-index', String(index));
+      btn.setAttribute('data-site-kind', kind);
+      if (item.action === 'up' && index === 0) btn.disabled = true;
+      if (item.action === 'down' && index === length - 1) btn.disabled = true;
+      wrap.appendChild(btn);
+    });
+    return wrap;
+  }
+
+  function renderNowList() {
+    if (!els.nowList) return;
+    els.nowList.textContent = '';
+
+    if (!state.site.now.length) {
+      var empty = document.createElement('p');
+      empty.className = 'sidebar-empty';
+      empty.textContent = '还没有动态。点「＋ 新增动态」写下第一条。';
+      els.nowList.appendChild(empty);
+      return;
+    }
+
+    state.site.now.forEach(function (item, index) {
+      var row = document.createElement('div');
+      row.className = 'site-item-row';
+
+      var date = makeSiteInput(item.date, 'YYYY.MM.DD', '动态日期');
+      date.addEventListener('input', function () { item.date = date.value; markSiteDirty('now'); });
+
+      var text = makeSiteTextarea(item.text, '写一条简短的近期动态', '动态内容');
+      text.addEventListener('input', function () { item.text = text.value; markSiteDirty('now'); });
+
+      row.appendChild(date);
+      row.appendChild(text);
+      row.appendChild(makeSiteActions('now', index, state.site.now.length));
+      els.nowList.appendChild(row);
+    });
+  }
+
+  function renderLinksList() {
+    if (!els.linksList) return;
+    els.linksList.textContent = '';
+
+    if (!state.site.links.length) {
+      var empty = document.createElement('p');
+      empty.className = 'sidebar-empty';
+      empty.textContent = '还没有友链。点「＋ 新增友链」添加第一个。';
+      els.linksList.appendChild(empty);
+      return;
+    }
+
+    state.site.links.forEach(function (item, index) {
+      var row = document.createElement('div');
+      row.className = 'site-item-row is-links';
+
+      var name = makeSiteInput(item.name, '站点名', '友链名称');
+      name.addEventListener('input', function () { item.name = name.value; markSiteDirty('links'); });
+
+      var url = makeSiteInput(item.url, 'https://example.com', '友链网址');
+      url.addEventListener('input', function () { item.url = url.value; markSiteDirty('links'); });
+
+      var note = makeSiteInput(item.note, '一句话说明（可选）', '友链说明');
+      note.addEventListener('input', function () { item.note = note.value; markSiteDirty('links'); });
+
+      row.appendChild(name);
+      row.appendChild(url);
+      row.appendChild(note);
+      row.appendChild(makeSiteActions('links', index, state.site.links.length));
+      els.linksList.appendChild(row);
+    });
+  }
+
+  function handleSiteListClick(kind, event) {
+    var btn = event.target.closest ? event.target.closest('[data-site-action]') : null;
+    if (!btn) return;
+    var action = btn.getAttribute('data-site-action');
+    var index = parseInt(btn.getAttribute('data-site-index'), 10);
+    var list = kind === 'now' ? state.site.now : state.site.links;
+    if (!list || isNaN(index) || index < 0 || index >= list.length) return;
+
+    if (action === 'up' && index > 0) {
+      var prev = list[index - 1];
+      list[index - 1] = list[index];
+      list[index] = prev;
+    } else if (action === 'down' && index < list.length - 1) {
+      var next = list[index + 1];
+      list[index + 1] = list[index];
+      list[index] = next;
+    } else if (action === 'delete') {
+      list.splice(index, 1);
+    } else {
+      return;
+    }
+
+    if (kind === 'now') renderNowList();
+    else renderLinksList();
+    markSiteDirty(kind);
+  }
+
+  function addNowItem() {
+    var d = new Date();
+    state.site.now.unshift({
+      date: d.getFullYear() + '.' + pad2(d.getMonth() + 1) + '.' + pad2(d.getDate()),
+      text: ''
+    });
+    renderNowList();
+    markSiteDirty('now');
+    var first = els.nowList ? els.nowList.querySelector('.site-textarea') : null;
+    if (first) first.focus();
+  }
+
+  function addLinkItem() {
+    state.site.links.unshift({ name: '', url: '', note: '' });
+    renderLinksList();
+    markSiteDirty('links');
+    var first = els.linksList ? els.linksList.querySelector('.site-input') : null;
+    if (first) first.focus();
+  }
+
+  function readOptionalFile(path) {
+    return GH.getFile(path).catch(function (err) {
+      if (err && err.status === 404) return '';
+      throw err;
+    });
+  }
+
+  function loadSiteData() {
+    if (!GH) return Promise.resolve();
+    if (state.site.loading && state.site.promise) return state.site.promise;
+
+    state.site.loading = true;
+    setSiteStatus(els.nowStatus, '正在载入…');
+    setSiteStatus(els.linksStatus, '正在载入…');
+    setSiteStatus(els.cfgStatus, '正在载入…');
+
+    state.site.promise = Promise.all([
+      readOptionalFile('data/now.toml'),
+      readOptionalFile('data/links.toml'),
+      GH.getFile('hugo.toml')
+    ]).then(function (results) {
+      state.site.now = parseTomlItems(results[0] || '');
+      state.site.links = parseTomlItems(results[1] || '');
+      state.site.hugoRaw = results[2] || '';
+      fillConfigForm(parseHugoConfig(state.site.hugoRaw));
+      state.site.loaded = true;
+      state.site.dirtyNow = false;
+      state.site.dirtyLinks = false;
+      state.site.dirtyConfig = false;
+
+      renderNowList();
+      renderLinksList();
+      setSiteStatus(els.nowStatus, state.site.now.length ?
+        '已载入 ' + state.site.now.length + ' 条动态' : '暂无动态');
+      setSiteStatus(els.linksStatus, state.site.links.length ?
+        '已载入 ' + state.site.links.length + ' 条友链' : '暂无友链');
+      setSiteStatus(els.cfgStatus, '已载入 hugo.toml');
+      return true;
+    }).catch(function (err) {
+      state.site.loaded = false;
+      var message = friendlyError(err);
+      setSiteStatus(els.nowStatus, message, 'error');
+      setSiteStatus(els.linksStatus, message, 'error');
+      setSiteStatus(els.cfgStatus, message, 'error');
+      toast(message, 'error');
+      return false;
+    }).then(function (result) {
+      state.site.loading = false;
+      state.site.promise = null;
+      return result;
+    });
+
+    return state.site.promise;
+  }
+
+  /* 站点提交串行化：连点多个保存时排队执行，避免并发争抢 head.commitSha */
+  function enqueueCommit(task) {
+    var run = state.site.commitQueue.then(function () { return task(); });
+    state.site.commitQueue = run.then(function () {}, function () {});
+    return run;
+  }
+
+  function saveNow() {
+    if (!GH || state.site.savingNow) return Promise.resolve();
+    if (!state.site.loaded) {
+      toast('站点数据尚未载入完成。', 'error');
+      return Promise.resolve();
+    }
+
+    state.site.savingNow = true;
+    var content = buildNowToml(state.site.now);
+    if (els.saveNowBtn) {
+      els.saveNowBtn.disabled = true;
+      els.saveNowBtn.textContent = '提交中…';
+    }
+    setSiteStatus(els.nowStatus, '正在提交…');
+
+    return enqueueCommit(function () {
+      return GH.commitFiles({
+        message: 'now: 更新近期动态',
+        upserts: [{ path: 'data/now.toml', content: content }]
+      });
+    }).then(function () {
+      state.site.now = parseTomlItems(content);
+      renderNowList();
+      state.site.dirtyNow = false;
+      setSiteStatus(els.nowStatus, '已保存 ' + timeText(), 'success');
+      toast('近期动态已提交', 'success');
+      startDeployPolling();
+    }).catch(function (err) {
+      setSiteStatus(els.nowStatus, friendlyError(err), 'error');
+      toast(friendlyError(err), 'error');
+    }).then(function () {
+      state.site.savingNow = false;
+      if (els.saveNowBtn) {
+        els.saveNowBtn.disabled = false;
+        els.saveNowBtn.textContent = '保存动态';
+      }
+    });
+  }
+
+  function saveLinks() {
+    if (!GH || state.site.savingLinks) return Promise.resolve();
+    if (!state.site.loaded) {
+      toast('站点数据尚未载入完成。', 'error');
+      return Promise.resolve();
+    }
+
+    var content = buildLinksToml(state.site.links);
+    if (content == null) {
+      setSiteStatus(els.linksStatus, '友链网址不合法，未提交', 'error');
+      return Promise.resolve();
+    }
+
+    state.site.savingLinks = true;
+    if (els.saveLinksBtn) {
+      els.saveLinksBtn.disabled = true;
+      els.saveLinksBtn.textContent = '提交中…';
+    }
+    setSiteStatus(els.linksStatus, '正在提交…');
+
+    return enqueueCommit(function () {
+      return GH.commitFiles({
+        message: 'links: 更新友链',
+        upserts: [{ path: 'data/links.toml', content: content }]
+      });
+    }).then(function () {
+      state.site.links = parseTomlItems(content);
+      renderLinksList();
+      state.site.dirtyLinks = false;
+      setSiteStatus(els.linksStatus, '已保存 ' + timeText(), 'success');
+      toast('友链已提交', 'success');
+      startDeployPolling();
+    }).catch(function (err) {
+      setSiteStatus(els.linksStatus, friendlyError(err), 'error');
+      toast(friendlyError(err), 'error');
+    }).then(function () {
+      state.site.savingLinks = false;
+      if (els.saveLinksBtn) {
+        els.saveLinksBtn.disabled = false;
+        els.saveLinksBtn.textContent = '保存友链';
+      }
+    });
+  }
+
+  function saveConfig() {
+    if (!GH || state.site.savingConfig) return Promise.resolve();
+    if (!state.site.hugoRaw) {
+      toast('hugo.toml 尚未载入完成。', 'error');
+      return Promise.resolve();
+    }
+
+    var name = els.cfgTitle ? els.cfgTitle.value.trim() : '';
+    var values = {
+      title: name,
+      name: name,
+      h1: els.cfgH1 ? els.cfgH1.value.trim() : '',
+      intro: els.cfgIntro ? els.cfgIntro.value.trim() : '',
+      author: els.cfgAuthor ? els.cfgAuthor.value.trim() : '',
+      signNote: els.cfgSign ? els.cfgSign.value.trim() : '',
+      termFlag: els.cfgFlag ? els.cfgFlag.value.trim() : '',
+      homeGallery: (els.cfgGallery ? els.cfgGallery.value : '').split(/[,，]/).map(function (s) {
+        return s.trim();
+      }).filter(Boolean),
+      holding: !!(els.cfgHolding && els.cfgHolding.checked),
+      holdingTitle: els.cfgHoldingTitle ? els.cfgHoldingTitle.value.trim() : '',
+      holdingNote: els.cfgHoldingNote ? els.cfgHoldingNote.value.trim() : ''
+    };
+
+    var content = patchHugoConfig(state.site.hugoRaw, values);
+    state.site.savingConfig = true;
+    if (els.saveConfigBtn) {
+      els.saveConfigBtn.disabled = true;
+      els.saveConfigBtn.textContent = '提交中…';
+    }
+    setSiteStatus(els.cfgStatus, '正在提交…');
+
+    return enqueueCommit(function () {
+      return GH.commitFiles({
+        message: 'config: 更新站点配置',
+        upserts: [{ path: 'hugo.toml', content: content }]
+      });
+    }).then(function () {
+      state.site.hugoRaw = content;
+      state.site.dirtyConfig = false;
+      setSiteStatus(els.cfgStatus, '已保存 ' + timeText(), 'success');
+      toast('站点配置已提交', 'success');
+      startDeployPolling();
+    }).catch(function (err) {
+      setSiteStatus(els.cfgStatus, friendlyError(err), 'error');
+      toast(friendlyError(err), 'error');
+    }).then(function () {
+      state.site.savingConfig = false;
+      if (els.saveConfigBtn) {
+        els.saveConfigBtn.disabled = false;
+        els.saveConfigBtn.textContent = '保存配置';
+      }
+    });
+  }
+
+  function bindSite() {
+    on(els.addNowBtn, 'click', addNowItem);
+    on(els.addLinkBtn, 'click', addLinkItem);
+    on(els.saveNowBtn, 'click', saveNow);
+    on(els.saveLinksBtn, 'click', saveLinks);
+    on(els.saveConfigBtn, 'click', saveConfig);
+    on(els.nowList, 'click', function (event) { handleSiteListClick('now', event); });
+    on(els.linksList, 'click', function (event) { handleSiteListClick('links', event); });
+
+    [els.cfgTitle, els.cfgH1, els.cfgIntro, els.cfgAuthor, els.cfgSign,
+      els.cfgFlag, els.cfgGallery, els.cfgHoldingTitle, els.cfgHoldingNote].forEach(function (field) {
+      on(field, 'input', function () { markSiteDirty('config'); });
+    });
+    on(els.cfgHolding, 'change', function () { markSiteDirty('config'); });
   }
 
   /* ============================================================
@@ -2723,7 +3585,7 @@
     }
 
     on(els.logoutBtn, 'click', function () {
-      if (state.dirty || state.gallery.pending.length) {
+      if (hasAnyDirty() || state.gallery.pending.length) {
         confirmDialog({
           title: '退出写作台',
           text: '还有未保存的改动/待上传照片，退出会丢失这些未提交内容。',
@@ -2815,11 +3677,14 @@
         event.preventDefault();
         if (state.view === 'posts') savePost();
         else if (state.view === 'about') saveAbout();
+        else if (state.view === 'site') {
+          // 站点视图有自己的保存按钮，Ctrl+S 不触发文章保存。
+        }
       }
     });
 
     window.addEventListener('beforeunload', function (event) {
-      if (state.dirty || state.gallery.pending.length) {
+      if (hasAnyDirty() || state.gallery.pending.length) {
         event.preventDefault();
         event.returnValue = '';
       }
@@ -2962,7 +3827,11 @@
   }
 
   function bindAbout() {
+    [els.aboutTitle, els.aboutGithub].forEach(function (field) {
+      on(field, 'input', function () { state.about.dirty = true; });
+    });
     on(els.aboutInput, 'input', function () {
+      state.about.dirty = true;
       if (state.editors.about) state.editors.about.setSaveState('未保存');
       window.clearTimeout(state.about.previewTimer);
       state.about.previewTimer = window.setTimeout(renderAboutPreview, 120);
@@ -3004,6 +3873,7 @@
     bindEditor();
     bindGallery();
     bindAbout();
+    bindSite();
     syncSidebarButton();
     emptyEditor('登录后载入文章…');
 

@@ -62,7 +62,7 @@
     // 仅白名单放行：锚点、http(s)、mailto、无协议头的相对路径。
     if (probe.charAt(0) === '#') return url;
     if (/^(?:https?:\/\/|mailto:)/.test(probe)) return url;
-    if (/^\/\//.test(probe)) return '';
+    if (/^(?:\/\/|\\\\|\/\\|\\)/.test(probe)) return '';
     if (!/^[a-z][a-z0-9+.-]*:/i.test(probe)) return url;
 
     // 图片额外允许本地 blob: 与合法 Base64 光栅图。
@@ -172,10 +172,19 @@
   function renderInline(raw, state) {
     state = state || {};
     var tokens = [];
+    var rawEscapes = Object.create(null);
 
-    function token(html) {
+    function token(html, rawChar) {
+      var idx = tokens.length;
       tokens.push(html);
-      return TOKEN + (tokens.length - 1) + TOKEN;
+      if (rawChar !== undefined) rawEscapes[idx] = rawChar;
+      return TOKEN + idx + TOKEN;
+    }
+
+    function unwrapUrlTokens(str) {
+      return String(str == null ? '' : str).replace(/\u0000(\d+)\u0000/g, function (_, idx) {
+        return hasOwn.call(rawEscapes, idx) ? rawEscapes[idx] : '';
+      });
     }
 
     // 剥离内部占位符分隔符，避免用户输入伪造 Token 触发嵌套展开。
@@ -192,12 +201,12 @@
 
     // 2. 反斜杠转义。
     text = text.replace(/\\([\\`*_{}\[\]()#+\-.!>~|])/g, function (_, ch) {
-      return token(escapeHtml(ch));
+      return token(escapeHtml(ch), ch);
     });
 
     // 3. 图片（线性扫描，避免灾难性回溯）。
     text = scanInlineSyntax(text, '![', function (alt, src, title) {
-      return token(renderImage(src, alt, title, state));
+      return token(renderImage(unwrapUrlTokens(src), alt, title, state));
     });
 
     // 4. 脚注引用。
@@ -207,7 +216,7 @@
 
     // 5. 链接（线性扫描，避免灾难性回溯）。
     text = scanInlineSyntax(text, '[', function (label, href, title) {
-      var safe = sanitizeUrl(href, 'link');
+      var safe = sanitizeUrl(unwrapUrlTokens(href), 'link');
       if (!safe) return token(escapeHtml(label));
       var ext = /^(?:https?:)?\/\//i.test(safe);
       return token('<a href="' + attrValue(safe) + '"' +

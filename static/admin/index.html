@@ -6,10 +6,10 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="color-scheme" content="light dark">
   <title>写作台 · lycat475</title>
-  <script src="/js/theme-init.js?v=3"></script>
+  <script src="/js/theme-init.js?v=5"></script>
   <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
   <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
-  <link rel="stylesheet" href="./admin.css?v=3">
+  <link rel="stylesheet" href="./admin.css?v=5">
 </head>
 <body class="admin">
 
@@ -83,6 +83,7 @@
         <button class="tab is-active" type="button" data-view="posts" aria-current="page">文章</button>
         <button class="tab" type="button" data-view="gallery">相册</button>
         <button class="tab" type="button" data-view="about">关于</button>
+        <button class="tab" type="button" data-view="site">站点</button>
       </nav>
 
       <div class="topbar-right">
@@ -264,6 +265,96 @@
           </div>
         </div>
       </section>
+
+      <!-- 站点 -->
+      <section id="view-site" class="view" aria-label="站点管理" hidden>
+        <div class="site-view">
+          <div class="site-card">
+            <div class="site-card-head">
+              <div class="site-card-title">
+                <h2 class="gallery-title">近期动态</h2>
+                <p class="gallery-sub">data/now.toml · 首页 NOW 栏与终端 now 共用，按列表顺序展示前 5 条</p>
+              </div>
+              <div class="site-card-actions">
+                <button id="add-now-btn" class="btn btn-small" type="button">＋ 新增动态</button>
+                <button id="save-now-btn" class="btn btn-primary btn-small" type="button">保存动态</button>
+              </div>
+            </div>
+            <div id="now-list" class="site-list" aria-live="polite"></div>
+            <p id="now-status" class="site-status" role="status"></p>
+          </div>
+
+          <div class="site-card">
+            <div class="site-card-head">
+              <div class="site-card-title">
+                <h2 class="gallery-title">友链</h2>
+                <p class="gallery-sub">data/links.toml · 首页友链栏、/links/ 独立页与终端 links 共用</p>
+              </div>
+              <div class="site-card-actions">
+                <button id="add-link-btn" class="btn btn-small" type="button">＋ 新增友链</button>
+                <button id="save-links-btn" class="btn btn-primary btn-small" type="button">保存友链</button>
+              </div>
+            </div>
+            <div id="links-list" class="site-list" aria-live="polite"></div>
+            <p id="links-status" class="site-status" role="status"></p>
+          </div>
+
+          <div class="site-card">
+            <div class="site-card-head">
+              <div class="site-card-title">
+                <h2 class="gallery-title">站点配置</h2>
+                <p class="gallery-sub">hugo.toml · 修改基础信息、终端彩蛋与维护开关；其他配置与注释原样保留</p>
+              </div>
+              <div class="site-card-actions">
+                <button id="save-config-btn" class="btn btn-primary btn-small" type="button">保存配置</button>
+              </div>
+            </div>
+            <div class="site-cfg-grid">
+              <label class="site-field" for="cfg-title">
+                <span>站点名称</span>
+                <input id="cfg-title" type="text" autocomplete="off" placeholder="lycat475 的 blog">
+              </label>
+              <label class="site-field" for="cfg-h1">
+                <span>首页大标题</span>
+                <input id="cfg-h1" type="text" autocomplete="off" placeholder="LYCAT475">
+              </label>
+              <label class="site-field site-field-wide" for="cfg-intro">
+                <span>首页简介</span>
+                <input id="cfg-intro" type="text" autocomplete="off" placeholder="一句话介绍">
+              </label>
+              <label class="site-field" for="cfg-author">
+                <span>作者名</span>
+                <input id="cfg-author" type="text" autocomplete="off" placeholder="lycat475">
+              </label>
+              <label class="site-field" for="cfg-sign">
+                <span>署名</span>
+                <input id="cfg-sign" type="text" autocomplete="off" placeholder="by lycat475">
+              </label>
+              <label class="site-field site-field-wide" for="cfg-flag">
+                <span>终端 .flag 彩蛋</span>
+                <input id="cfg-flag" type="text" autocomplete="off" spellcheck="false" placeholder="留空即关闭 .flag 彩蛋">
+              </label>
+              <label class="site-field site-field-wide" for="cfg-gallery">
+                <span>首页精选相册</span>
+                <input id="cfg-gallery" type="text" autocomplete="off" spellcheck="false" placeholder="如 p22.jpg, p10.jpg, p11.jpg（留空自动均匀选取）">
+              </label>
+              <label class="site-check site-field-wide" for="cfg-holding">
+                <input id="cfg-holding" type="checkbox">
+                <span>开启维护模式（全站仅显示准备中页面）</span>
+              </label>
+              <label class="site-field" for="cfg-holding-title">
+                <span>维护页标题</span>
+                <input id="cfg-holding-title" type="text" autocomplete="off">
+              </label>
+              <label class="site-field site-field-wide" for="cfg-holding-note">
+                <span>维护页说明</span>
+                <input id="cfg-holding-note" type="text" autocomplete="off">
+              </label>
+            </div>
+            <p id="cfg-status" class="site-status" role="status"></p>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -271,8 +362,8 @@
   <div id="modal-root" class="modal-root" hidden></div>
   <button id="focus-exit" class="focus-exit" type="button" aria-label="退出专注模式">退出专注 · Esc</button>
 
-  <script src="./github.js?v=3"></script>
-  <script src="./md.js?v=3"></script>
-  <script src="./app.js?v=3"></script>
+  <script src="./github.js?v=5"></script>
+  <script src="./md.js?v=5"></script>
+  <script src="./app.js?v=5"></script>
 </body>
 </html>

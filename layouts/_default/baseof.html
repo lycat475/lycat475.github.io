@@ -3,7 +3,7 @@
 <head>
   {{ partial "head.html" . }}
   {{ if site.Params.holding }}<meta name="robots" content="noindex, nofollow">{{ end }}
-<noscript><style>.theme-toggle,.palette-toggle{display:none}</style></noscript>
+<noscript><style>.theme-toggle,.palette-toggle,.home-term{display:none}</style></noscript>
 </head>
 {{ if site.Params.holding }}
 <body class="holding-body">
@@ -29,8 +29,6 @@
   </header>
 
   <div id="swup" class="transition-main">
-    {{ block "masthead" . }}{{ end }}
-
     <main id="main" class="wrap" tabindex="-1"{{ if $wide }} data-wide="1"{{ end }}>
       {{ block "main" . }}{{ end }}
     </main>

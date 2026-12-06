@@ -1,86 +1,163 @@
-{{ define "masthead" }}
-{{ $gallery := site.GetPage "/gallery" }}
-{{ $imgs := slice }}
-{{ with $gallery }}{{ $imgs = .Resources.ByType "image" }}{{ end }}
-{{ $posts := where site.RegularPages "Section" "posts" }}
-
-{{ with partial "masthead-image.html" . }}
-  <section class="masthead">
-    <div class="masthead-media">
-      <img
-        src="{{ .src }}"
-        srcset="{{ .srcset }}"
-        sizes="{{ .sizes }}"
-        alt=""
-        width="{{ .width }}" height="{{ .height }}"
-        fetchpriority="high" decoding="async">
-      <img
-        class="masthead-blur"
-        src="{{ .src }}"
-        srcset="{{ .srcset }}"
-        sizes="{{ .sizes }}"
-        alt="" aria-hidden="true"
-        width="{{ .width }}" height="{{ .height }}"
-        decoding="async">
-    </div>
-    <div class="masthead-text">
-      <div class="wrap">
-        <span class="kicker">RECORDS</span>
-        <h1>{{ site.Params.h1 }}</h1>
-        <p class="lede">{{ site.Params.intro }}</p>
-        <p class="stats">
-          <span>{{ printf "%02d" (len $posts) }} 篇文章</span>
-          <span class="sep">/</span>
-          <span>{{ printf "%02d" (len $imgs) }} 张照片</span>
-        </p>
-      </div>
-    </div>
-  </section>
-{{ else }}
-  <section class="identity wrap">
-    <span class="kicker">RECORDS</span>
-    <h1>{{ site.Params.h1 }}</h1>
-    <p class="lede">{{ site.Params.intro }}</p>
-  </section>
-{{ end }}
-{{ end }}
-
 {{ define "main" }}
 {{ $posts := where site.RegularPages "Section" "posts" }}
 {{ $gallery := site.GetPage "/gallery" }}
+{{ $imgs := slice }}
+{{ with $gallery }}{{ $imgs = .Resources.ByType "image" }}{{ end }}
+{{ $about := site.GetPage "/about" }}
 
-<section class="block">
+{{/* 命令行数据：全部取自站点配置、页面与 data/，不硬编码文案 */}}
+{{ $github := "" }}
+{{ with $about }}{{ with .Params.github }}{{ $github = . }}{{ end }}{{ end }}
+{{ $nowItems := slice }}
+{{ with hugo.Data.now }}{{ with .items }}{{ $nowItems = . }}{{ end }}{{ end }}
+{{ $linkItems := slice }}
+{{ with hugo.Data.links }}{{ with .items }}{{ $linkItems = . }}{{ end }}{{ end }}
+{{ $flagB64 := "" }}
+{{ with site.Params.termFlag }}{{ $flagB64 = . | base64Encode }}{{ end }}
+{{ $postData := slice }}
+{{ range $posts }}
+  {{ $postData = $postData | append (dict "title" .Title "date" (.Date.Format "2006.01.02") "url" .RelPermalink "desc" (.Description | default "")) }}
+{{ end }}
+{{ $termData := dict
+  "author" site.Params.author
+  "intro" site.Params.intro
+  "github" $github
+  "postCount" (len $posts)
+  "photoCount" (len $imgs)
+  "flagB64" $flagB64
+  "posts" $postData
+  "now" $nowItems
+  "links" $linkItems
+}}
+
+<section class="essay-head">
+  <span class="essay-kicker">RECORDS</span>
+  <h1>{{ site.Params.h1 }}</h1>
+  <p class="essay-intro">{{ site.Params.intro }}</p>
+  <p class="essay-meta">
+    <span>{{ printf "%02d" (len $posts) }} 篇文章</span>
+    <span class="sep" aria-hidden="true">·</span>
+    <span>{{ printf "%02d" (len $imgs) }} 张照片</span>
+    {{ with $about }}{{ with .Params.github }}<span class="sep" aria-hidden="true">·</span><a href="{{ . }}" target="_blank" rel="noopener noreferrer">GitHub ↗</a>{{ end }}{{ end }}
+  </p>
+</section>
+
+<section class="home-term" aria-label="交互终端窗口">
+  <div class="term-chrome">
+    <span class="term-dots" role="group" aria-label="窗口控制">
+      <button type="button" class="term-dot is-a" data-term-action="clear" title="清屏 (Ctrl+L)" aria-label="清屏"></button>
+      <button type="button" class="term-dot is-b" data-term-action="minimize" title="折叠 / 展开终端" aria-label="折叠或展开终端" aria-pressed="false"></button>
+      <button type="button" class="term-dot is-c" data-term-action="expand" title="切换紧凑 / 大窗" aria-label="切换终端高度" aria-pressed="false"></button>
+    </span>
+    <span class="term-title">lycat475@blog: ~ — zsh</span>
+    <span class="term-size" aria-hidden="true"></span>
+  </div>
+  <div class="term-screen">
+    <div class="term-log" role="log" aria-live="polite"></div>
+    <form class="term-active" autocomplete="off">
+      <label class="term-ps1" for="term-input">
+        <span class="term-user">lycat475@blog</span><span class="term-colon">:</span><span class="term-cwd">~</span><span class="term-sym">$</span>
+      </label>
+      <span class="term-input-wrap">
+        <input id="term-input" class="term-input" type="text" name="cmd" maxlength="2048"
+               placeholder=" "
+               spellcheck="false" autocapitalize="off" autocomplete="off"
+               aria-label="终端命令输入">
+        <span class="term-caret" aria-hidden="true"></span>
+      </span>
+    </form>
+  </div>
+</section>
+<script type="application/json" id="term-data">{{ $termData | jsonify | safeJS }}</script>
+
+<section class="essay-posts">
   <div class="label-row">
     <h2 class="label">文章</h2>
-    {{ if gt (len $posts) 5 }}<a class="label-link" href="{{ "/posts/" | relURL }}">全部</a>{{ end }}
+    <a class="label-link" href="{{ "/posts/" | relURL }}">归档 →</a>
   </div>
-  <ol class="index">
+  <ol class="index essay-list">
     {{ range $i, $p := first 5 $posts }}
-      <li class="index-row">
-        <span class="index-no">{{ printf "%02d" (add $i 1) }}</span>
+      <li class="index-row{{ if eq $i 0 }} is-first{{ end }}">
         <time datetime="{{ $p.Date.Format "2006-01-02" }}">{{ $p.Date.Format "2006.01.02" }}</time>
         <div class="index-main">
           <a href="{{ $p.RelPermalink }}">{{ $p.Title }}</a>
           {{ with $p.Description }}<p class="index-sum">{{ . | plainify | truncate 120 }}</p>{{ end }}
         </div>
+        <span class="index-arrow" aria-hidden="true">→</span>
       </li>
     {{ else }}
-      <li class="index-row"><span class="index-no">—</span><span></span><span class="muted meow">空空如也喵</span></li>
+      <li class="index-row"><time>—</time><div class="index-main"><span class="muted meow">空空如也喵</span></div></li>
     {{ end }}
   </ol>
 </section>
 
-{{ with $gallery }}
-{{ $imgs := .Resources.ByType "image" }}
-<section class="block block-last">
-  <div class="label-row">
+<section class="essay-duo">
+  <div class="duo-col duo-now">
+    <div class="label-row"><h2 class="label">近期动态</h2><span class="label-tag">NOW</span></div>
+    {{ with $nowItems }}
+      <ol class="now-list">
+        {{ range first 5 . }}
+          <li class="now-row"><time>{{ .date }}</time><p>{{ .text }}</p></li>
+        {{ end }}
+      </ol>
+    {{ else }}
+      <p class="duo-empty"><span class="duo-dash">—</span><span>暂无动态</span></p>
+    {{ end }}
+  </div>
+  <div class="duo-col duo-links">
+    <div class="label-row"><h2 class="label">友链</h2><span class="label-tag">LINKS</span></div>
+    {{ with $linkItems }}
+      <ul class="links-list">
+        {{ range . }}
+          <li class="link-row"><a href="{{ .url }}" target="_blank" rel="noopener noreferrer"><span class="link-name">{{ .name }}</span>{{ with .note }}<span class="link-note">{{ . }}</span>{{ end }}<span class="link-ext" aria-hidden="true">↗</span></a></li>
+        {{ end }}
+      </ul>
+    {{ else }}
+      <p class="duo-empty"><span class="duo-dash">—</span><span>虚位以待</span></p>
+    {{ end }}
+  </div>
+</section>
+
+{{ if $imgs }}
+{{/* 优先按 hugo.toml 的 params.homeGallery 取精选 5 张；不足则跨全相册均匀补齐 */}}
+{{ $featured := slice }}
+{{ $seen := dict }}
+{{ range site.Params.homeGallery }}
+  {{ if lt (len $featured) 5 }}
+    {{ with $gallery.Resources.GetMatch . }}
+      {{ if not (index $seen .Name) }}
+        {{ $featured = $featured | append . }}
+        {{ $seen = merge $seen (dict .Name true) }}
+      {{ end }}
+    {{ end }}
+  {{ end }}
+{{ end }}
+{{ if lt (len $featured) 5 }}
+  {{ $total := len $imgs }}
+  {{ $step := div $total 5 }}
+  {{ if lt $step 1 }}{{ $step = 1 }}{{ end }}
+  {{ range $idx, $img := $imgs }}
+    {{ if and (lt (len $featured) 5) (eq (mod $idx $step) 0) (not (index $seen $img.Name)) }}
+      {{ $featured = $featured | append $img }}
+      {{ $seen = merge $seen (dict $img.Name true) }}
+    {{ end }}
+  {{ end }}
+  {{ range $img := $imgs }}
+    {{ if and (lt (len $featured) 5) (not (index $seen $img.Name)) }}
+      {{ $featured = $featured | append $img }}
+      {{ $seen = merge $seen (dict $img.Name true) }}
+    {{ end }}
+  {{ end }}
+{{ end }}
+<section class="essay-strip">
+  <div class="essay-strip-info">
     <h2 class="label">相册</h2>
     <a class="label-link" href="{{ "/gallery/" | relURL }}">全部 {{ len $imgs }} 张 →</a>
   </div>
-  <a class="thumb-row" href="{{ "/gallery/" | relURL }}" aria-label="查看相册">
-    {{ range first 5 $imgs }}
-      {{ $t := .Resize "480x360 Center webp q80" }}
-      <img src="{{ $t.RelPermalink }}" alt="" width="480" height="360" loading="lazy" decoding="async">
+  <a class="essay-thumbs" href="{{ "/gallery/" | relURL }}" aria-label="查看相册">
+    {{ range $featured }}
+      {{ $t := .Fill "186x126 Center webp q75" }}
+      <img src="{{ $t.RelPermalink }}" alt="" width="62" height="42" loading="lazy" decoding="async">
     {{ end }}
   </a>
 </section>

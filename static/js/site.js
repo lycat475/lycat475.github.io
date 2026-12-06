@@ -38,17 +38,33 @@
     document.documentElement.setAttribute('data-theme', next);
     try { localStorage.setItem('theme', next); } catch (err) {}
     syncThemeButton();
+    syncThemeColor();
   }
 
   /* ---------- 配色切换：暖纸·砖红 → 素宣·青瓷 → 冷白·石板蓝 ---------- */
   var PALETTE_ORDER = ['warm', 'celadon', 'slate'];
   var PALETTE_NAMES = { warm: '暖纸·砖红', celadon: '素宣·青瓷', slate: '冷白·石板蓝' };
+  var PALETTE_EN = { warm: 'Terracotta', celadon: 'Celadon', slate: 'Slate Blue' };
 
   function currentPalette() {
     var p = document.documentElement.getAttribute('data-palette');
     return (p === 'celadon' || p === 'slate') ? p : 'warm';
   }
   var paletteCurrent = currentPalette();
+
+  /* 移动端状态栏颜色跟随配色与明暗：与 CSS 的 --paper 保持一致 */
+  var THEME_COLORS = {
+    warm: { light: '#faf8f4', dark: '#090808' },
+    celadon: { light: '#f4f6f5', dark: '#0a0e0d' },
+    slate: { light: '#f8f9fa', dark: '#0b0d10' }
+  };
+
+  function syncThemeColor() {
+    var pair = THEME_COLORS[currentPalette()] || THEME_COLORS.warm;
+    var color = document.documentElement.getAttribute('data-theme') === 'dark' ? pair.dark : pair.light;
+    var metas = document.querySelectorAll('meta[name="theme-color"]');
+    for (var i = 0; i < metas.length; i++) metas[i].setAttribute('content', color);
+  }
 
   function syncPaletteButtons() {
     var label = '配色：' + PALETTE_NAMES[currentPalette()] + '（点击切换）';
@@ -65,6 +81,22 @@
     else document.documentElement.setAttribute('data-palette', next);
     try { localStorage.setItem('palette', next); } catch (err) {}
     syncPaletteButtons();
+    syncThemeColor();
+  }
+
+  function removePaletteRing() {
+    var rings = document.querySelectorAll('.palette-ring');
+    for (var i = 0; i < rings.length; i++) {
+      if (rings[i].parentNode) rings[i].parentNode.removeChild(rings[i]);
+    }
+  }
+
+  function mountPaletteRing() {
+    removePaletteRing();
+    var el = document.createElement('div');
+    el.className = 'palette-ring';
+    el.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(el);
   }
 
   document.addEventListener('click', function (e) {
@@ -85,6 +117,8 @@
     var reduceVT = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     var token = ++vtToken;
 
+    root.classList.remove('palette-vt');
+    removePaletteRing();
     if (!document.startViewTransition || reduceVT) {
       root.classList.remove('theme-vt');
       applyTheme(next);
@@ -121,7 +155,7 @@
     }
   });
 
-  /* 小色点：循环三套配色，复用同一套圆形扩散 View Transition */
+  /* 小色点：循环三套配色，复用同一套圆形扩散 View Transition，并沿扩散圆弧前沿同步描出目标主题色波纹边 */
   document.addEventListener('click', function (e) {
     var btn = e.target.closest ? e.target.closest('.palette-toggle') : null;
     if (!btn && e.target === document.documentElement && document.documentElement.classList.contains('theme-vt')) {
@@ -142,6 +176,9 @@
     var reduceVT = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     if (!document.startViewTransition || reduceVT) {
+      root.classList.remove('theme-vt');
+      root.classList.remove('palette-vt');
+      removePaletteRing();
       applyPalette(next);
       return;
     }
@@ -153,13 +190,20 @@
     root.style.setProperty('--vt-x', x + 'px');
     root.style.setProperty('--vt-y', y + 'px');
     root.style.setProperty('--vt-r', Math.ceil(far) + 'px');
+    // 256px 贴图峰值半径 = 128 * 0.965 ≈ 123.5px，纯 GPU transform 缩放与 clip-path 圆弧同帧对齐
+    root.style.setProperty('--vt-scale', (far / 123.5).toFixed(4));
 
     var token = ++vtToken;
+    removePaletteRing();
     root.classList.add('theme-vt');
+    root.classList.add('palette-vt');
     try {
       var vt = document.startViewTransition(function () {
         // 连点时只让最后一次过渡写状态，避免旧回调把新配色覆盖回去。
-        if (token === vtToken) applyPalette(next);
+        if (token === vtToken) {
+          applyPalette(next);
+          mountPaletteRing();
+        }
       });
       if (vt.ready && vt.ready.catch) vt.ready.catch(function () {});
       var done = function () {
@@ -167,10 +211,14 @@
         // 极端连点时浏览器可能跳过过渡回调，这里兜底把最终状态落稳。
         if (currentPalette() !== paletteCurrent) applyPalette(paletteCurrent);
         root.classList.remove('theme-vt');
+        root.classList.remove('palette-vt');
+        removePaletteRing();
       };
       vt.finished.then(done, done);
     } catch (err) {
       root.classList.remove('theme-vt');
+      root.classList.remove('palette-vt');
+      removePaletteRing();
       applyPalette(paletteCurrent);
     }
   });
@@ -183,12 +231,14 @@
       themeCurrent = nextTheme;
       document.documentElement.setAttribute('data-theme', nextTheme);
       syncThemeButton();
+      syncThemeColor();
     } else if (e.key === 'palette') {
       var nextPalette = (e.newValue === 'celadon' || e.newValue === 'slate') ? e.newValue : 'warm';
       paletteCurrent = nextPalette;
       if (nextPalette === 'warm') document.documentElement.removeAttribute('data-palette');
       else document.documentElement.setAttribute('data-palette', nextPalette);
       syncPaletteButtons();
+      syncThemeColor();
     }
   });
 
@@ -202,6 +252,7 @@
       themeCurrent = next;
       document.documentElement.setAttribute('data-theme', next);
       syncThemeButton();
+      syncThemeColor();
     };
     if (systemThemeMQ.addEventListener) systemThemeMQ.addEventListener('change', onSystemTheme);
     else if (systemThemeMQ.addListener) systemThemeMQ.addListener(onSystemTheme);
@@ -577,10 +628,1734 @@
   }
   document.addEventListener('swup:content:replace', syncBodyClass);
 
+  /* ---------- 首页纸面命令行 ----------
+     所有输出都用 createElement + textContent 拼，绝不 innerHTML；
+     链接只放行站内相对路径与 http(s)。 */
+  var TERM_COMMANDS = [
+    'help', 'ls', 'll', 'cd', 'pwd', 'cat', 'open', 'tree',
+    'search', 'find', 'whoami', 'id', 'uname', 'now', 'links',
+    'gallery', 'about', 'neofetch', 'theme', 'palette',
+    'decode', 'base64', 'hex', 'url', 'bin', 'rot13', 'grep', 'wc',
+    'rev', 'head', 'tail', 'sort', 'uniq',
+    'echo', 'date', 'uptime', 'history', 'clear', 'cls', 'flag'
+  ];
+  var TERM_PIPE_COMMANDS = [
+    'base64 -d', 'base64', 'decode', 'hex -d', 'hex', 'url -d', 'url',
+    'bin -d', 'bin', 'rot13', 'grep ', 'wc -l', 'wc',
+    'rev', 'head -n ', 'tail -n ', 'sort', 'uniq',
+    'tree', 'search ', 'find '
+  ];
+  var TERM_ROOT_FILES = ['about.md', 'now.toml', 'links.toml', '.flag'];
+  var TERM_DIRS = ['posts/', 'gallery/'];
+
+  function termPad2(n) {
+    n = Number(n) || 0;
+    return (n < 10 ? '0' : '') + n;
+  }
+
+  function termSafeHref(url) {
+    if (typeof url !== 'string') return '';
+    var u = url.trim();
+    if (!u) return '';
+    if (u.charAt(0) === '/') return u.charAt(1) === '/' ? '' : u;
+    if (/^https?:\/\//i.test(u)) return u;
+    return '';
+  }
+
+  /* UTF-8 安全编解码小工具：给管道里的 base64 / hex / rot13 用 */
+  function termUtf8Bytes(str) {
+    var s = String(str == null ? '' : str);
+    if (window.TextEncoder) return new window.TextEncoder().encode(s);
+    var bin = unescape(encodeURIComponent(s));
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+
+  function termDecodeUtf8(bytes) {
+    if (window.TextDecoder) return new window.TextDecoder('utf-8', { fatal: false }).decode(bytes);
+    var pct = '';
+    for (var i = 0; i < bytes.length; i++) pct += '%' + ('0' + bytes[i].toString(16)).slice(-2);
+    try { return decodeURIComponent(pct); } catch (err) {
+      var bin = '';
+      for (var j = 0; j < bytes.length; j++) bin += String.fromCharCode(bytes[j]);
+      return bin;
+    }
+  }
+
+  function termEncodeBase64(str) {
+    try {
+      var bytes = termUtf8Bytes(str);
+      var bin = '';
+      for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return window.btoa(bin);
+    } catch (err) {
+      return '';
+    }
+  }
+
+  function termToHex(str) {
+    var bytes = termUtf8Bytes(str);
+    var out = [];
+    for (var i = 0; i < bytes.length; i++) out.push(('0' + bytes[i].toString(16)).slice(-2));
+    return out.join(' ');
+  }
+
+  function termFromHex(str) {
+    var s = String(str == null ? '' : str).replace(/[^0-9a-fA-F]/g, '');
+    if (!s || s.length % 2 !== 0) return null;
+    var bytes = new Uint8Array(s.length / 2);
+    for (var i = 0; i < bytes.length; i++) bytes[i] = parseInt(s.slice(i * 2, i * 2 + 2), 16);
+    try { return termDecodeUtf8(bytes); } catch (err) { return null; }
+  }
+
+  function termRot13(str) {
+    return String(str == null ? '' : str).replace(/[a-zA-Z]/g, function (ch) {
+      var c = ch.charCodeAt(0);
+      var base = c <= 90 ? 65 : 97;
+      return String.fromCharCode((c - base + 13) % 26 + base);
+    });
+  }
+
+  function termUrlDecode(str) {
+    try { return decodeURIComponent(String(str == null ? '' : str)); } catch (err) { return null; }
+  }
+
+  function termToBin(str) {
+    var bytes = termUtf8Bytes(str);
+    var out = [];
+    for (var i = 0; i < bytes.length; i++) out.push(('00000000' + bytes[i].toString(2)).slice(-8));
+    return out.join(' ');
+  }
+
+  function termFromBin(str) {
+    var bits = String(str == null ? '' : str).replace(/[^01]/g, '');
+    if (!bits || bits.length % 8 !== 0) return null;
+    var bytes = new Uint8Array(bits.length / 8);
+    for (var i = 0; i < bytes.length; i++) bytes[i] = parseInt(bits.slice(i * 8, i * 8 + 8), 2);
+    try { return termDecodeUtf8(bytes); } catch (err) { return null; }
+  }
+
+  /* 简单编辑距离：只用来给打错的命令提一个最接近的候选 */
+  function termEditDistance(a, b) {
+    var s = String(a == null ? '' : a).toLowerCase();
+    var t = String(b == null ? '' : b).toLowerCase();
+    var prev = [];
+    for (var j = 0; j <= t.length; j++) prev[j] = j;
+    for (var i = 1; i <= s.length; i++) {
+      var cur = [i];
+      for (var k = 1; k <= t.length; k++) {
+        var cost = s.charAt(i - 1) === t.charAt(k - 1) ? 0 : 1;
+        cur[k] = Math.min(prev[k] + 1, cur[k - 1] + 1, prev[k - 1] + cost);
+      }
+      prev = cur;
+    }
+    return prev[t.length];
+  }
+
+  function termClosestCommand(name) {
+    var n = String(name == null ? '' : name).toLowerCase();
+    if (!n) return '';
+    var best = '';
+    var bestD = 3;
+    var pools = [TERM_COMMANDS, TERM_PIPE_COMMANDS];
+    for (var p = 0; p < pools.length; p++) {
+      for (var i = 0; i < pools[p].length; i++) {
+        var cand = String(pools[p][i]).trim().split(/\s+/)[0].toLowerCase();
+        if (!cand) continue;
+        var d = termEditDistance(n, cand);
+        if (d < bestD) { bestD = d; best = cand; }
+      }
+    }
+    return best;
+  }
+
+  function termUnknownMessage(name) {
+    var best = termClosestCommand(name);
+    if (best) return "zsh: command not found: " + name + " — did you mean '" + best + "'?";
+    return 'zsh: command not found: ' + name + '（输入 help 查看可用指令）';
+  }
+
+  function termDecodeBase64(str) {
+    var s = String(str == null ? '' : str).replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+    if (!s) return null;
+    try {
+      var bin = window.atob(s);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return termDecodeUtf8(bytes);
+    } catch (err) {
+      return null;
+    }
+  }
+
+  var termResizeHandler = null;
+  var termKeyHandler = null;
+
+  function initTerminal() {
+    var term = document.querySelector('.home-term');
+    if (!term) {
+      if (termResizeHandler) {
+        window.removeEventListener('resize', termResizeHandler);
+        termResizeHandler = null;
+      }
+      if (termKeyHandler) {
+        window.removeEventListener('keydown', termKeyHandler, true);
+        termKeyHandler = null;
+      }
+      return;
+    }
+    if (term.dataset.termBound === '1') return;
+    if (termResizeHandler) {
+      window.removeEventListener('resize', termResizeHandler);
+      termResizeHandler = null;
+    }
+    if (termKeyHandler) {
+      window.removeEventListener('keydown', termKeyHandler, true);
+      termKeyHandler = null;
+    }
+    var screen = term.querySelector('.term-screen');
+    var log = term.querySelector('.term-log');
+    var form = term.querySelector('.term-active') || term.querySelector('.term-bar');
+    var input = term.querySelector('#term-input') || term.querySelector('.term-input');
+    var cwdEl = term.querySelector('.term-cwd');
+    var titleEl = term.querySelector('.term-title');
+    var sizeEl = term.querySelector('.term-size');
+    if (!screen || !log || !form || !input) return;
+    term.dataset.termBound = '1';
+
+    var data = {};
+    var src = document.getElementById('term-data');
+    if (src) {
+      try { data = JSON.parse(src.textContent || '{}') || {}; } catch (err) { data = {}; }
+    }
+
+    var cwd = '~';
+    var HIST_KEY = 'term-history';
+    var HIST_MAX = 50;
+    var history = [];
+    var histIdx = -1;
+    var histDraft = '';
+    var tabSession = null;
+
+    function readHistoryStore() {
+      var raw = null;
+      try { if (window.localStorage) raw = localStorage.getItem(HIST_KEY); } catch (err) {}
+      if (!raw) {
+        try { if (window.sessionStorage) raw = sessionStorage.getItem(HIST_KEY); } catch (err) {}
+      }
+      return raw;
+    }
+
+    try {
+      var savedHist = readHistoryStore();
+      if (savedHist) {
+        var parsedHist = JSON.parse(savedHist);
+        if (Array.isArray(parsedHist)) {
+          for (var hi = 0; hi < parsedHist.length; hi++) {
+            if (typeof parsedHist[hi] === 'string' && parsedHist[hi]) history.push(parsedHist[hi]);
+          }
+          history = history.slice(-HIST_MAX);
+        }
+      }
+    } catch (err) { history = []; }
+
+    function saveHistory() {
+      var payload = JSON.stringify(history);
+      try { if (window.localStorage) localStorage.setItem(HIST_KEY, payload); } catch (err) {}
+      try { if (window.sessionStorage) sessionStorage.setItem(HIST_KEY, payload); } catch (err) {}
+    }
+
+    function rememberCommand(cmd) {
+      var line = String(cmd == null ? '' : cmd);
+      if (!line) return;
+      if (history[history.length - 1] === line) return;
+      history.push(line);
+      while (history.length > HIST_MAX) history.shift();
+      saveHistory();
+    }
+
+    var PWD = {
+      '~': '/home/lycat475',
+      '~/posts': '/home/lycat475/posts',
+      '~/gallery': '/home/lycat475/gallery'
+    };
+
+    function listPosts() {
+      return Array.isArray(data.posts) ? data.posts : [];
+    }
+
+    function countPosts() {
+      var n = Number(data.postCount);
+      return isNaN(n) ? listPosts().length : n;
+    }
+
+    function countPhotos() {
+      var n = Number(data.photoCount);
+      return isNaN(n) ? 0 : n;
+    }
+
+    function padTime(n) {
+      return (n < 10 ? '0' : '') + n;
+    }
+
+    function stamp(d) {
+      return d.getFullYear() + '-' + padTime(d.getMonth() + 1) + '-' + padTime(d.getDate()) +
+        ' ' + padTime(d.getHours()) + ':' + padTime(d.getMinutes()) + ':' + padTime(d.getSeconds());
+    }
+
+    function syncScrollState() {
+      screen.classList.toggle('is-scrolled', screen.scrollTop > 4);
+    }
+
+    function scrollBottom() {
+      screen.scrollTop = screen.scrollHeight;
+      syncScrollState();
+    }
+
+    /* 按屏幕像素粗略换算等宽终端的 cols×rows（纯展示） */
+    function syncTermSize() {
+      if (!sizeEl) return;
+      var cols = Math.max(40, Math.floor((screen.clientWidth - 36) / 8.5));
+      var rows = Math.max(6, Math.floor((screen.clientHeight - 30) / 23));
+      sizeEl.textContent = cols + '×' + rows;
+    }
+
+    function trimLog() {
+      while (log.childElementCount > 80) log.removeChild(log.firstElementChild);
+    }
+
+    function commit(node) {
+      log.appendChild(node);
+      trimLog();
+      scrollBottom();
+    }
+
+    function appendLine(text, cls) {
+      var p = document.createElement('p');
+      p.className = 'term-line' + (cls ? ' ' + cls : '');
+      p.textContent = String(text == null ? '' : text);
+      commit(p);
+    }
+
+    function appendRich(parts, cls) {
+      var p = document.createElement('p');
+      p.className = 'term-line' + (cls ? ' ' + cls : '');
+      var list = parts || [];
+      for (var i = 0; i < list.length; i++) {
+        var part = list[i];
+        if (part == null) continue;
+        if (typeof part === 'string') {
+          p.appendChild(document.createTextNode(part));
+          continue;
+        }
+        var text = String(part.text == null ? '' : part.text);
+        var href = part.href ? termSafeHref(part.href) : '';
+        var runCmd = part.cmd ? String(part.cmd) : '';
+        var node;
+        if (runCmd) {
+          node = document.createElement('button');
+          node.type = 'button';
+          node.className = 'term-cmd-link' + (part.cls ? ' ' + part.cls : '');
+          node.setAttribute('data-run', runCmd);
+        } else if (href) {
+          node = document.createElement('a');
+          node.setAttribute('href', href);
+          if (/^https?:\/\//i.test(href)) {
+            node.setAttribute('target', '_blank');
+            node.setAttribute('rel', 'noopener noreferrer');
+          }
+        } else {
+          node = document.createElement('span');
+        }
+        node.textContent = text;
+        if (!runCmd && part.cls) node.className = part.cls;
+        p.appendChild(node);
+      }
+      commit(p);
+    }
+
+    /* 真实 PS1 回显：lycat475@blog:<cwd>$ <原始命令> */
+    function echoCommand(text) {
+      var p = document.createElement('p');
+      p.className = 'term-line';
+      var seg = [
+        ['term-user', 'lycat475@blog'],
+        ['term-colon', ':'],
+        ['term-cwd', cwd],
+        ['term-sym', '$ ']
+      ];
+      for (var i = 0; i < seg.length; i++) {
+        var s = document.createElement('span');
+        s.className = seg[i][0];
+        s.textContent = seg[i][1];
+        p.appendChild(s);
+      }
+      p.appendChild(document.createTextNode(String(text == null ? '' : text)));
+      commit(p);
+    }
+
+    function syncPath() {
+      if (cwdEl) cwdEl.textContent = cwd;
+      if (titleEl) titleEl.textContent = 'lycat475@blog: ' + cwd + ' — zsh';
+    }
+
+    function clearLog() {
+      while (log.firstChild) log.removeChild(log.firstChild);
+      screen.scrollTop = 0;
+      syncScrollState();
+    }
+
+    function navigate(url) {
+      var href = termSafeHref(url);
+      if (!href) { appendLine('not found', 'is-muted'); return; }
+      if (window.__swup && typeof window.__swup.navigate === 'function') window.__swup.navigate(href);
+      else location.href = href;
+    }
+
+    /* 虚拟目录：'~' / '~/posts' / '~/gallery'，不合法返回 null */
+    function normalizeDir(raw, base) {
+      var p = String(raw == null ? '' : raw).trim().replace(/\/+$/, '');
+      if (!p) return base || '~';
+      if (p === '~' || p === '/') return '~';
+      if (p === '.') return base || '~';
+      if (p === '..') return '~';
+      if (p.indexOf('~/') === 0) p = p.slice(2);
+      p = p.replace(/^\.\//, '').replace(/^\/+/, '');
+      if (p === 'posts') return '~/posts';
+      if (p === 'gallery') return '~/gallery';
+      return null;
+    }
+
+    function filePerm(name) {
+      return name === '.flag' ? '-r--------' : '-rw-r--r--';
+    }
+
+    function fileClass(name) {
+      return name === '.flag' ? 'term-accent' : '';
+    }
+
+    function printFile(name, long) {
+      if (long) appendRich([filePerm(name) + '  lycat475  ', { text: name, cls: fileClass(name) }]);
+      else appendRich([{ text: name, cls: fileClass(name) }]);
+    }
+
+    function printPosts() {
+      var list = listPosts();
+      if (!list.length) { appendLine('(empty)', 'is-muted'); return; }
+      for (var i = 0; i < list.length; i++) {
+        var p = list[i] || {};
+        appendRich([
+          termPad2(i + 1) + '  ' + String(p.date || '') + '  ',
+          { text: String(p.title || ''), href: p.url }
+        ]);
+      }
+    }
+
+    function printGallery() {
+      appendRich(['共 ' + countPhotos() + ' 张照片  ', { text: '/gallery/', href: '/gallery/' }]);
+    }
+
+    /* 根目录条目：显示与管道输出共用同一份数据，cmd 让每一行都能点着跑 */
+    function rootEntries(flags) {
+      var entries = [
+        { name: 'posts/', cls: 'term-dir', perm: 'drwxr-xr-x', cmd: 'cd posts && ls' },
+        { name: 'gallery/', cls: 'term-dir', perm: 'drwxr-xr-x', cmd: 'cd gallery && ls' },
+        { name: 'about.md', cls: '', perm: '-rw-r--r--', cmd: 'cat about.md' },
+        { name: 'now.toml', cls: '', perm: '-rw-r--r--', cmd: 'cat now.toml' },
+        { name: 'links.toml', cls: '', perm: '-rw-r--r--', cmd: 'cat links.toml' }
+      ];
+      if (String(flags || '').indexOf('a') !== -1) {
+        entries.push({ name: '.flag', cls: 'term-accent', perm: '-r--------', cmd: 'cat .flag' });
+      }
+      return entries;
+    }
+
+    function listDir(dir, flags) {
+      if (dir === '~/posts') { printPosts(); return; }
+      if (dir === '~/gallery') { printGallery(); return; }
+
+      var entries = rootEntries(flags);
+
+      if (flags.indexOf('l') !== -1) {
+        for (var i = 0; i < entries.length; i++) {
+          appendRich([
+            entries[i].perm + '  lycat475  ',
+            { text: entries[i].name, cls: entries[i].cls, cmd: entries[i].cmd }
+          ]);
+        }
+        return;
+      }
+
+      var parts = [];
+      for (var j = 0; j < entries.length; j++) {
+        if (j) parts.push('  ');
+        parts.push({ text: entries[j].name, cls: entries[j].cls, cmd: entries[j].cmd });
+      }
+      appendRich(parts);
+    }
+
+    function printLs(rawArgs, presetFlags) {
+      var flags = presetFlags || '';
+      var pathArg = '';
+      var tokens = String(rawArgs == null ? '' : rawArgs).trim().split(/\s+/);
+      for (var i = 0; i < tokens.length; i++) {
+        var tok = tokens[i];
+        if (!tok) continue;
+        if (tok.charAt(0) === '-' && tok.length > 1) flags += tok.slice(1).toLowerCase();
+        else if (!pathArg) pathArg = tok;
+      }
+
+      if (!pathArg) { listDir(cwd, flags); return; }
+
+      var dir = normalizeDir(pathArg, cwd);
+      if (dir) { listDir(dir, flags); return; }
+
+      var leaf = pathArg.replace(/^~?\//, '').replace(/^\.\//, '').replace(/\/+$/, '');
+      if (TERM_ROOT_FILES.indexOf(leaf) !== -1) {
+        printFile(leaf, flags.indexOf('l') !== -1);
+        return;
+      }
+
+      appendLine('ls: cannot access \'' + pathArg + '\': No such file or directory', 'is-muted');
+    }
+
+    function doCd(raw) {
+      var target = String(raw == null ? '' : raw).trim();
+      var next = normalizeDir(target || '~', cwd);
+      if (!next) {
+        appendLine('cd: no such file or directory: ' + (target || '~'), 'is-muted');
+        return;
+      }
+      cwd = next;
+      syncPath();
+    }
+
+    function articleAt(key) {
+      var list = listPosts();
+      var k = String(key == null ? '' : key).trim();
+      if (!list.length || !k) return null;
+      if (/^\d+$/.test(k)) {
+        var n = parseInt(k, 10);
+        return n >= 1 && n <= list.length ? list[n - 1] : null;
+      }
+      var low = k.toLowerCase();
+      for (var i = 0; i < list.length; i++) {
+        if (String((list[i] || {}).title || '').toLowerCase().indexOf(low) !== -1) return list[i];
+      }
+      return null;
+    }
+
+    function printArticle(item) {
+      appendLine(String(item.title || ''), 'is-accent');
+      if (item.date) appendLine(String(item.date));
+      if (item.desc) appendLine(String(item.desc));
+      if (item.url) appendRich(['打开 → ', { text: String(item.url), href: item.url }]);
+    }
+
+    function searchPosts(query) {
+      var q = String(query == null ? '' : query).trim().toLowerCase();
+      var list = listPosts();
+      var hits = [];
+      if (!q) return hits;
+      for (var i = 0; i < list.length; i++) {
+        var p = list[i] || {};
+        var hay = String(p.title || '') + '\n' + String(p.desc || '');
+        if (hay.toLowerCase().indexOf(q) !== -1) hits.push(p);
+      }
+      return hits;
+    }
+
+    function searchText(query) {
+      var hits = searchPosts(query);
+      var out = [];
+      for (var i = 0; i < hits.length; i++) {
+        out.push(String(hits[i].date || '') + '  ' + String(hits[i].title || '') + '  ' + String(hits[i].url || ''));
+      }
+      return out.join('\n');
+    }
+
+    function printSearch(query) {
+      var q = String(query == null ? '' : query).trim();
+      if (!q) { appendLine('search: 用法 search <关键词>', 'is-muted'); return false; }
+      var hits = searchPosts(q);
+      if (!hits.length) { appendLine('search: 没有匹配「' + q + '」的文章', 'is-muted'); return true; }
+      for (var i = 0; i < hits.length; i++) {
+        var p = hits[i] || {};
+        appendRich([
+          String(p.date || '') + '  ',
+          { text: String(p.title || ''), href: p.url },
+          p.desc ? '  ' + String(p.desc) : ''
+        ]);
+      }
+      return true;
+    }
+
+    function printTree() {
+      appendLine('~', 'is-path');
+      var list = listPosts();
+      appendRich([{ text: '├── ', cls: 'term-muted' }, { text: 'posts/', cls: 'term-dir', cmd: 'cd posts && ls' }]);
+      for (var i = 0; i < list.length; i++) {
+        var p = list[i] || {};
+        appendRich([
+          { text: '│   ├── ', cls: 'term-muted' },
+          { text: termPad2(i + 1) + '  ' + String(p.title || ''), cmd: 'cat ' + (i + 1) }
+        ]);
+      }
+      appendRich([
+        { text: '├── ', cls: 'term-muted' },
+        { text: 'gallery/', cls: 'term-dir', cmd: 'cd gallery && ls' },
+        { text: '  (' + countPhotos() + ' photos)', cls: 'term-muted' }
+      ]);
+      appendRich([{ text: '├── ', cls: 'term-muted' }, { text: 'about.md', cmd: 'cat about.md' }]);
+      appendRich([{ text: '├── ', cls: 'term-muted' }, { text: 'now.toml', cmd: 'cat now.toml' }]);
+      appendRich([{ text: '├── ', cls: 'term-muted' }, { text: 'links.toml', cmd: 'cat links.toml' }]);
+      appendRich([{ text: '└── ', cls: 'term-muted' }, { text: '.flag', cls: 'term-accent', cmd: 'cat .flag' }]);
+    }
+
+    function treeText() {
+      var list = listPosts();
+      var out = ['~', '├── posts/'];
+      for (var i = 0; i < list.length; i++) {
+        var p = list[i] || {};
+        out.push('│   ├── ' + termPad2(i + 1) + '  ' + String(p.title || ''));
+      }
+      out.push('├── gallery/  (' + countPhotos() + ' photos)');
+      out.push('├── about.md');
+      out.push('├── now.toml');
+      out.push('├── links.toml');
+      out.push('└── .flag');
+      return out.join('\n');
+    }
+
+    function printUptime() {
+      var secs = Math.max(0, Math.floor((Date.now() - bootTime.getTime()) / 1000));
+      var h = Math.floor(secs / 3600);
+      var m = Math.floor((secs % 3600) / 60);
+      var s = secs % 60;
+      appendLine('up ' + termPad2(h) + ':' + termPad2(m) + ':' + termPad2(s) + ', 1 user, load average: 0.00 0.00 0.00');
+      var links = Array.isArray(data.links) ? data.links.length : 0;
+      appendLine(termPad2(countPosts()) + ' 篇文章 · ' + termPad2(countPhotos()) + ' 张照片 · ' + termPad2(links) + ' 个友链', 'is-muted');
+    }
+
+    function printHistory(rest) {
+      var arg = String(rest == null ? '' : rest).trim().toLowerCase();
+      if (arg === '-c') {
+        history = [];
+        histIdx = -1;
+        histDraft = '';
+        saveHistory();
+        appendLine('history: cleared', 'is-muted');
+        return;
+      }
+      if (arg) { appendLine('history: 用法 history [-c]', 'is-muted'); return; }
+      if (!history.length) { appendLine('history: 暂无历史', 'is-muted'); return; }
+      for (var i = 0; i < history.length; i++) {
+        appendRich([String(i + 1) + '  ', { text: history[i], cmd: history[i] }]);
+      }
+    }
+
+    function doCat(raw) {
+      var file = String(raw == null ? '' : raw).trim();
+      if (!file) { appendLine('cat: missing operand', 'is-muted'); return false; }
+      var key = file.replace(/^\.\//, '');
+      if (key === '.flag' || key === 'flag') { return printFlag() !== false; }
+      if (key === 'about.md') { printAbout(); return true; }
+      if (key === 'now.toml') { printNow(); return true; }
+      if (key === 'links.toml') { printLinks(); return true; }
+      var item = articleAt(key);
+      if (item) { printArticle(item); return true; }
+      appendLine('cat: ' + file + ': No such file or directory', 'is-muted');
+      return false;
+    }
+
+    function printFlag() {
+      var b64 = String(data.flagB64 == null ? '' : data.flagB64).trim();
+      if (!b64) { appendLine('cat: .flag: Permission denied', 'is-muted'); return false; }
+      appendLine(b64, 'is-accent');
+      appendLine('hint: cat .flag | base64 -d', 'is-muted');
+      appendLine('      base64 -d ' + b64, 'is-muted');
+      appendLine('      decode ' + b64, 'is-muted');
+      return true;
+    }
+
+    function printAbout() {
+      if (data.author) appendLine(String(data.author), 'is-accent');
+      if (data.intro) appendLine(String(data.intro));
+      appendLine(termPad2(countPosts()) + ' 篇文章 / ' + termPad2(countPhotos()) + ' 张照片');
+      if (data.github) appendRich(['GitHub  ', { text: String(data.github), href: data.github }], 'is-muted');
+    }
+
+    function printNow() {
+      var now = Array.isArray(data.now) ? data.now : [];
+      if (!now.length) { appendLine('now.toml 暂无内容（在 data/now.toml 添加）', 'is-muted'); return; }
+      for (var i = 0; i < now.length; i++) {
+        var ni = now[i] || {};
+        appendLine(String(ni.date || '') + '  ' + String(ni.text || ''));
+      }
+    }
+
+    function printLinks() {
+      var links = Array.isArray(data.links) ? data.links : [];
+      if (!links.length) { appendLine('links.toml 暂无友链（在 data/links.toml 添加）', 'is-muted'); return; }
+      for (var i = 0; i < links.length; i++) {
+        var li = links[i] || {};
+        appendRich([
+          { text: String(li.name || li.url || ''), href: li.url },
+          li.note ? '  ' + String(li.note) : ''
+        ]);
+      }
+    }
+
+    function neoRow(key, value) {
+      var row = document.createElement('p');
+      row.className = 'term-neo-row';
+      var k = document.createElement('span');
+      k.className = 'term-neo-key';
+      k.textContent = key;
+      row.appendChild(k);
+      row.appendChild(document.createTextNode(': ' + value));
+      return row;
+    }
+
+    var NEO_CAT_PIXELS = [
+      '..ff.......ff........',
+      '.fpff.....ffpf.......',
+      '.fppfffffffppf.......',
+      '.fffffsfsfffff.......',
+      '.fffffsfsfffff.......',
+      'fffffffffffffff......',
+      'fffwefffffwefff......',
+      'fffeefffffeefff......',
+      'ffbffffpffffbff..ff..',
+      '.fffffffffffff..ffsf.',
+      '..aaaaagaaaaa....sff.',
+      '..fffffgfffff.....ff.',
+      '.sfffffffffff.....ff.',
+      '.sffffffffffff...sff.',
+      '.ssffffsffffff..sff..',
+      '.ssffffsffffff.sff...',
+      '..sffffsffffffsff....',
+      '...ffff.ffffss.......'
+    ];
+
+    function buildNeoCat() {
+      var art = document.createElement('div');
+      art.className = 'term-neo-cat';
+      art.setAttribute('role', 'img');
+      art.setAttribute('aria-label', 'lycat475 像素小猫');
+      for (var r = 0; r < NEO_CAT_PIXELS.length; r++) {
+        var row = NEO_CAT_PIXELS[r];
+        for (var c = 0; c < row.length; c++) {
+          var ch = row.charAt(c);
+          var px = document.createElement('span');
+          if (ch !== '.') px.className = 'px-' + ch;
+          art.appendChild(px);
+        }
+      }
+      return art;
+    }
+
+    function printNeofetch() {
+      var neo = document.createElement('div');
+      neo.className = 'term-neo';
+
+      neo.appendChild(buildNeoCat());
+
+      var info = document.createElement('div');
+      info.className = 'term-neo-info';
+
+      var head = document.createElement('p');
+      head.className = 'term-neo-row';
+      var user = document.createElement('span');
+      user.className = 'term-neo-key';
+      user.textContent = 'lycat475@blog';
+      head.appendChild(user);
+      info.appendChild(head);
+
+      info.appendChild(neoRow('OS', 'Hugo Static'));
+      info.appendChild(neoRow('Theme', (PALETTE_EN[currentPalette()] || 'Terracotta') + ' / ' + (themeCurrent === 'dark' ? 'Dark' : 'Light')));
+      info.appendChild(neoRow('Shell', 'zsh (web)'));
+      info.appendChild(neoRow('Posts', termPad2(countPosts())));
+      info.appendChild(neoRow('Photos', termPad2(countPhotos())));
+
+      var swatches = document.createElement('div');
+      swatches.className = 'term-neo-swatches';
+      for (var i = 1; i <= 5; i++) {
+        var sw = document.createElement('span');
+        sw.className = 'term-swatch sw-' + i;
+        sw.setAttribute('aria-hidden', 'true');
+        swatches.appendChild(sw);
+      }
+      info.appendChild(swatches);
+      neo.appendChild(info);
+      commit(neo);
+    }
+
+    function unknown(name) {
+      appendLine(termUnknownMessage(name), 'is-muted');
+    }
+
+    function parseTermCommand(text) {
+      var t = String(text == null ? '' : text).trim();
+      var m = t.match(/^(\S+)(?:\s+([\s\S]*))?$/);
+      return {
+        name: (m && m[1] ? m[1] : t).toLowerCase(),
+        rest: (m && m[2] ? m[2] : '').trim()
+      };
+    }
+
+    function flagText() {
+      return String(data.flagB64 == null ? '' : data.flagB64).trim();
+    }
+
+    function aboutText() {
+      var out = [];
+      if (data.author) out.push(String(data.author));
+      if (data.intro) out.push(String(data.intro));
+      out.push(termPad2(countPosts()) + ' 篇文章 / ' + termPad2(countPhotos()) + ' 张照片');
+      if (data.github) out.push('GitHub  ' + String(data.github));
+      return out.join('\n');
+    }
+
+    function nowText() {
+      var now = Array.isArray(data.now) ? data.now : [];
+      var out = [];
+      for (var i = 0; i < now.length; i++) {
+        var ni = now[i] || {};
+        out.push(String(ni.date || '') + '  ' + String(ni.text || ''));
+      }
+      return out.join('\n');
+    }
+
+    function linksText() {
+      var links = Array.isArray(data.links) ? data.links : [];
+      var out = [];
+      for (var i = 0; i < links.length; i++) {
+        var li = links[i] || {};
+        out.push(String(li.name || li.url || '') + (li.note ? '  ' + String(li.note) : ''));
+      }
+      return out.join('\n');
+    }
+
+    function articleText(item) {
+      var out = [];
+      if (item.title) out.push(String(item.title));
+      if (item.date) out.push(String(item.date));
+      if (item.desc) out.push(String(item.desc));
+      if (item.url) out.push('打开 → ' + String(item.url));
+      return out.join('\n');
+    }
+
+    function dirText(dir, flags) {
+      flags = String(flags || '');
+      var out = [];
+      var i;
+
+      if (dir === '~/posts') {
+        var list = listPosts();
+        for (i = 0; i < list.length; i++) {
+          var p = list[i] || {};
+          out.push(termPad2(i + 1) + '  ' + String(p.date || '') + '  ' + String(p.title || ''));
+        }
+        return out.join('\n');
+      }
+      if (dir === '~/gallery') return '共 ' + countPhotos() + ' 张照片  /gallery/';
+
+      var entries = rootEntries(flags);
+      for (i = 0; i < entries.length; i++) {
+        if (flags.indexOf('l') !== -1) out.push(entries[i].perm + '  lycat475  ' + entries[i].name);
+        else out.push(entries[i].name);
+      }
+      return out.join('\n');
+    }
+
+    function lsText(rawArgs, presetFlags) {
+      var flags = String(presetFlags || '');
+      var pathArg = '';
+      var tokens = String(rawArgs == null ? '' : rawArgs).trim().split(/\s+/);
+      for (var i = 0; i < tokens.length; i++) {
+        var tok = tokens[i];
+        if (!tok) continue;
+        if (tok.charAt(0) === '-' && tok.length > 1) flags += tok.slice(1).toLowerCase();
+        else if (!pathArg) pathArg = tok;
+      }
+
+      var dir = pathArg ? normalizeDir(pathArg, cwd) : cwd;
+      if (dir) return dirText(dir, flags);
+
+      var leaf = pathArg.replace(/^~?\//, '').replace(/^\.\//, '').replace(/\/+$/, '');
+      if (TERM_ROOT_FILES.indexOf(leaf) !== -1) return leaf;
+
+      appendLine('ls: cannot access \'' + pathArg + '\': No such file or directory', 'is-muted');
+      return null;
+    }
+
+    /* 管道第一段：只把 stdout 拿到手，不直接写屏幕 */
+    var PIPE_MAX = 65536;
+
+    function pipeTooLarge() {
+      appendLine('output too large (>64KB)', 'is-muted');
+      return null;
+    }
+
+    function captureSource(name, rest) {
+      var n = String(name == null ? '' : name).toLowerCase();
+      var args = String(rest == null ? '' : rest).trim();
+
+      if (n === 'cat') {
+        var file = args.replace(/^\.\//, '');
+        if (!file) { appendLine('cat: missing operand', 'is-muted'); return null; }
+        if (file === '.flag' || file === 'flag') {
+          var b64 = flagText();
+          if (!b64) { appendLine('cat: .flag: Permission denied', 'is-muted'); return null; }
+          return b64;
+        }
+        if (file === 'about.md') return aboutText();
+        if (file === 'now.toml') return nowText();
+        if (file === 'links.toml') return linksText();
+        var item = articleAt(file);
+        if (item) return articleText(item);
+        appendLine('cat: ' + args + ': No such file or directory', 'is-muted');
+        return null;
+      }
+
+      if (n === 'flag') {
+        var flag = flagText();
+        if (!flag) { appendLine('cat: .flag: Permission denied', 'is-muted'); return null; }
+        return flag;
+      }
+      if (n === 'whoami') return aboutText();
+      if (n === 'now') return nowText();
+      if (n === 'links') return linksText();
+      if (n === 'ls') return lsText(args, '');
+      if (n === 'll') return lsText(args, 'la');
+      if (n === 'pwd') return PWD[cwd] || PWD['~'];
+      if (n === 'id') return 'uid=475(lycat475) gid=475(ctfer) groups=475(ctfer),100(photo)';
+      if (n === 'uname') return 'Hugo-Static lycat475.com #1 SMP WebSec x86_64 Static/Paper';
+      if (n === 'date') return new Date().toString();
+      if (n === 'echo') return args;
+      if (n === 'tree') return treeText();
+      if (n === 'search' || n === 'find') return searchText(args);
+      if (n === 'url') {
+        var urlDec = /^(?:-d|--decode)(?:\s+|$)/i.test(args);
+        var urlTxt = args.replace(/^(?:-d|--decode)(?:\s+|$)/i, '').trim();
+        if (urlDec) {
+          var ud = termUrlDecode(urlTxt);
+          if (ud == null) { appendLine('invalid url encoding', 'is-muted'); return null; }
+          return ud;
+        }
+        return encodeURIComponent(urlTxt);
+      }
+      if (n === 'bin') {
+        var binDec = /^(?:-d|--decode)(?:\s+|$)/i.test(args);
+        var binTxt = args.replace(/^(?:-d|--decode)(?:\s+|$)/i, '').trim();
+        if (binDec) {
+          var bd = termFromBin(binTxt);
+          if (bd == null) { appendLine('invalid binary', 'is-muted'); return null; }
+          return bd;
+        }
+        return termToBin(binTxt);
+      }
+
+      appendLine(termUnknownMessage(n), 'is-muted');
+      return null;
+    }
+
+    /* 管道后续段：拿到 stdin，返回 { text, decoded } */
+    function applyFilter(name, rest, stdin) {
+      var n = String(name == null ? '' : name).toLowerCase();
+      var args = String(rest == null ? '' : rest).trim();
+      var input = String(stdin == null ? '' : stdin);
+      var wantsDecode = /^(?:-d|--decode)(?:\s+|$)/i.test(args);
+      var argRest = args.replace(/^(?:-d|--decode)(?:\s+|$)/i, '').trim();
+
+      if (n === 'base64') {
+        if (wantsDecode) {
+          var dec = termDecodeBase64(argRest || input);
+          if (dec == null) { appendLine('invalid base64', 'is-muted'); return null; }
+          return { text: dec, decoded: true };
+        }
+        var b64 = termEncodeBase64(input);
+        if (b64.length > PIPE_MAX) return pipeTooLarge();
+        return { text: b64, decoded: false };
+      }
+
+      if (n === 'decode') {
+        var dd = termDecodeBase64(argRest || input);
+        if (dd == null) { appendLine('invalid base64', 'is-muted'); return null; }
+        return { text: dd, decoded: true };
+      }
+
+      if (n === 'hex' || n === 'xxd') {
+        if (wantsDecode) {
+          var hd = termFromHex(argRest || input);
+          if (hd == null) { appendLine('invalid hex', 'is-muted'); return null; }
+          return { text: hd, decoded: true };
+        }
+        var hexOut = termToHex(input);
+        if (hexOut.length > PIPE_MAX) return pipeTooLarge();
+        return { text: hexOut, decoded: false };
+      }
+
+      if (n === 'rot13') return { text: termRot13(input), decoded: false };
+
+      if (n === 'rev') {
+        var revLines = input.split('\n');
+        for (var ri = 0; ri < revLines.length; ri++) {
+          revLines[ri] = revLines[ri].split('').reverse().join('');
+        }
+        return { text: revLines.join('\n'), decoded: false };
+      }
+
+      if (n === 'head' || n === 'tail') {
+        var count = 10;
+        var numMatch = args.match(/(\d+)/);
+        if (numMatch) count = Math.max(0, parseInt(numMatch[1], 10));
+        var rows = input === '' ? [] : input.replace(/\n$/, '').split('\n');
+        var picked = n === 'head' ? rows.slice(0, count) : rows.slice(Math.max(0, rows.length - count));
+        return { text: picked.join('\n'), decoded: false };
+      }
+
+      if (n === 'sort') {
+        var sortRows = input === '' ? [] : input.replace(/\n$/, '').split('\n');
+        sortRows.sort(function (a, b) { return a < b ? -1 : a > b ? 1 : 0; });
+        if (/^-r(?:\s+|$)/.test(args)) sortRows.reverse();
+        return { text: sortRows.join('\n'), decoded: false };
+      }
+
+      if (n === 'uniq') {
+        var uniqRows = input === '' ? [] : input.replace(/\n$/, '').split('\n');
+        var lastRow = null;
+        var uniqOut = [];
+        for (var ui = 0; ui < uniqRows.length; ui++) {
+          if (ui === 0 || uniqRows[ui] !== lastRow) uniqOut.push(uniqRows[ui]);
+          lastRow = uniqRows[ui];
+        }
+        return { text: uniqOut.join('\n'), decoded: false };
+      }
+
+      if (n === 'url') {
+        if (wantsDecode) {
+          var urlDecoded = termUrlDecode(argRest || input);
+          if (urlDecoded == null) { appendLine('invalid url encoding', 'is-muted'); return null; }
+          return { text: urlDecoded, decoded: true };
+        }
+        var urlOut = encodeURIComponent(input);
+        if (urlOut.length > PIPE_MAX) return pipeTooLarge();
+        return { text: urlOut, decoded: false };
+      }
+
+      if (n === 'bin') {
+        if (wantsDecode) {
+          var binDecoded = termFromBin(argRest || input);
+          if (binDecoded == null) { appendLine('invalid binary', 'is-muted'); return null; }
+          return { text: binDecoded, decoded: true };
+        }
+        var binOut = termToBin(input);
+        if (binOut.length > PIPE_MAX) return pipeTooLarge();
+        return { text: binOut, decoded: false };
+      }
+
+      if (n === 'grep') {
+        var insensitive = false;
+        var pat = args;
+        if (/^-i(?:\s+|$)/i.test(pat)) {
+          insensitive = true;
+          pat = pat.replace(/^-i(?:\s+|$)/i, '').trim();
+        }
+        pat = pat.replace(/^['"]|['"]$/g, '');
+        if (!pat) { appendLine('grep: missing pattern', 'is-muted'); return null; }
+        var lines = input.split('\n');
+        var hits = [];
+        for (var i = 0; i < lines.length; i++) {
+          var hay = insensitive ? lines[i].toLowerCase() : lines[i];
+          var needle = insensitive ? pat.toLowerCase() : pat;
+          if (hay.indexOf(needle) !== -1) hits.push(lines[i]);
+        }
+        return { text: hits.join('\n'), decoded: false };
+      }
+
+      if (n === 'wc') {
+        if (/^-l(?:\s+|$)/.test(args)) {
+          var lns = input === '' ? [] : input.replace(/\n$/, '').split('\n');
+          return { text: String(lns.length), decoded: false };
+        }
+        var lns2 = input === '' ? [] : input.replace(/\n$/, '').split('\n');
+        var words = input.trim() ? input.trim().split(/\s+/).length : 0;
+        return { text: lns2.length + ' ' + words + ' ' + termUtf8Bytes(input).length, decoded: false };
+      }
+
+      appendLine(termUnknownMessage(n), 'is-muted');
+      return null;
+    }
+
+    function printStdout(text, accent) {
+      var s = String(text == null ? '' : text);
+      if (!s) return;
+      var lines = s.split('\n');
+      if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+      for (var i = 0; i < lines.length; i++) appendLine(lines[i], accent ? 'is-accent' : '');
+    }
+
+    /* 一段（&& 拆开后的一部分）：有 | 走管道，没有 | 走单条命令 */
+    function execSegment(seg) {
+      var text = String(seg == null ? '' : seg).trim();
+      if (!text) return true;
+
+      var stages = text.split('|');
+      if (stages.length > 1) {
+        var first = parseTermCommand(stages[0]);
+        var out = captureSource(first.name, first.rest);
+        if (out == null) return false;
+        if (String(out).length > PIPE_MAX) { pipeTooLarge(); return false; }
+
+        var decoded = false;
+        for (var i = 1; i < stages.length; i++) {
+          var st = parseTermCommand(stages[i]);
+          var res = applyFilter(st.name, st.rest, out);
+          if (res == null) return false;
+          out = res.text;
+          if (String(out).length > PIPE_MAX) { pipeTooLarge(); return false; }
+          decoded = !!res.decoded;
+        }
+        printStdout(out, decoded);
+        return true;
+      }
+
+      var one = parseTermCommand(text);
+      return execSingle(one.name, one.rest);
+    }
+
+    function execSingle(name, rest) {
+      var ok = true;
+      var i;
+      var posts;
+
+      switch (name) {
+        case 'help':
+        case '?':
+          appendLine('导航 / 文件', 'is-accent');
+          appendLine('  ls [-la]   cd [dir]   pwd   cat <file>   tree   open <n|关键词>', 'is-muted');
+          appendLine('  search <关键词>   find <关键词>   history [-c]   uptime', 'is-muted');
+          appendLine('站点', 'is-accent');
+          appendLine('  whoami  id  uname  now  links  gallery  about  neofetch', 'is-muted');
+          appendLine('编码 / 文本', 'is-accent');
+          appendLine('  decode <b64>  base64 [-d]  hex [-d]  url [-d]  bin [-d]  rot13', 'is-muted');
+          appendLine('  grep [-i] <pat>  wc [-l]  rev  head/tail [-n N]  sort  uniq', 'is-muted');
+          appendLine('外观 / 工具', 'is-accent');
+          appendLine('  theme [dark|light]  palette [warm|celadon|slate]  echo  date  clear', 'is-muted');
+          appendLine('快捷键：↑/↓ 历史 · Tab 补全 · ^L 清屏 · ^U/^W/^A/^E 行编辑 · !! 重跑', 'is-muted');
+          appendLine('提示：支持管道 | 与 &&，试试 cat .flag | base64 -d', 'is-muted');
+          break;
+
+        case 'ls':
+          printLs(rest, '');
+          break;
+
+        case 'll':
+          printLs(rest, 'la');
+          break;
+
+        case 'cd':
+          doCd(rest);
+          break;
+
+        case 'pwd':
+          appendLine(PWD[cwd] || PWD['~']);
+          break;
+
+        case 'cat':
+          ok = doCat(rest) !== false;
+          break;
+
+        case 'open':
+          posts = listPosts();
+          var target = null;
+          if (rest) {
+            if (/^\d+$/.test(rest)) {
+              var n = parseInt(rest, 10);
+              if (n >= 1 && n <= posts.length) target = posts[n - 1];
+            } else {
+              var kw = rest.toLowerCase();
+              for (i = 0; i < posts.length; i++) {
+                if (String((posts[i] || {}).title || '').toLowerCase().indexOf(kw) !== -1) {
+                  target = posts[i];
+                  break;
+                }
+              }
+            }
+          }
+          if (!target || !termSafeHref(target.url)) { appendLine('not found', 'is-muted'); ok = false; }
+          else navigate(target.url);
+          break;
+
+        case 'tree':
+          printTree();
+          break;
+
+        case 'search':
+        case 'find':
+          ok = printSearch(rest);
+          break;
+
+        case 'history':
+          printHistory(rest);
+          break;
+
+        case 'uptime':
+          printUptime();
+          break;
+
+        case 'gallery':
+          navigate('/gallery/');
+          break;
+
+        case 'about':
+          navigate('/about/');
+          break;
+
+        case 'now':
+          printNow();
+          break;
+
+        case 'links':
+          printLinks();
+          break;
+
+        case 'neofetch':
+          printNeofetch();
+          break;
+
+        case 'theme':
+          var curTheme = themeCurrent === 'dark' ? 'dark' : 'light';
+          var wantTheme = rest.toLowerCase();
+          if (wantTheme && wantTheme !== 'dark' && wantTheme !== 'light') { appendLine('not found', 'is-muted'); ok = false; break; }
+          var nextTheme = wantTheme || (curTheme === 'dark' ? 'light' : 'dark');
+          if (nextTheme !== curTheme) {
+            var tbtn = document.querySelector('.theme-toggle');
+            if (tbtn) tbtn.click();   // 复用圆形扩散 View Transition
+            else applyTheme(nextTheme);
+          }
+          appendLine('Theme: ' + (nextTheme === 'dark' ? 'Dark' : 'Light'), 'is-muted');
+          break;
+
+        case 'palette':
+          var curPalette = PALETTE_ORDER.indexOf(paletteCurrent) === -1 ? 'warm' : paletteCurrent;
+          var wantPalette = rest.toLowerCase();
+          if (wantPalette === 'terracotta') wantPalette = 'warm';
+          else if (wantPalette === 'slate-blue' || wantPalette === 'blue') wantPalette = 'slate';
+          if (wantPalette && PALETTE_ORDER.indexOf(wantPalette) === -1) { appendLine('not found', 'is-muted'); ok = false; break; }
+          var nextPalette = wantPalette || PALETTE_ORDER[(PALETTE_ORDER.indexOf(curPalette) + 1) % PALETTE_ORDER.length];
+          if (nextPalette !== curPalette) {
+            var pbtn = document.querySelector('.palette-toggle');
+            var pnext = PALETTE_ORDER[(PALETTE_ORDER.indexOf(curPalette) + 1) % PALETTE_ORDER.length];
+            if (pbtn && nextPalette === pnext) pbtn.click();   // 恰好是下一套：走圆形扩散
+            else applyPalette(nextPalette);
+          }
+          appendLine('Palette: ' + (PALETTE_EN[nextPalette] || 'Terracotta'), 'is-muted');
+          break;
+
+        case 'whoami':
+          appendLine(String(data.author || 'lycat475'), 'is-accent');
+          if (data.intro) appendLine(String(data.intro));
+          appendLine(termPad2(countPosts()) + ' 篇文章 / ' + termPad2(countPhotos()) + ' 张照片');
+          if (data.github) appendRich(['GitHub  ', { text: String(data.github), href: data.github }], 'is-muted');
+          break;
+
+        case 'id':
+          appendLine('uid=475(lycat475) gid=475(ctfer) groups=475(ctfer),100(photo)');
+          break;
+
+        case 'uname':
+          appendLine('Hugo-Static lycat475.com #1 SMP WebSec x86_64 Static/Paper');
+          break;
+
+        case 'date':
+          appendLine(new Date().toString());
+          break;
+
+        case 'echo':
+          appendLine(rest);
+          break;
+
+        case 'flag':
+          ok = printFlag() !== false;
+          break;
+
+        case 'posts':
+          printPosts();
+          break;
+
+        case 'decode':
+          var decoded = termDecodeBase64(rest);
+          if (decoded == null) { appendLine('invalid base64', 'is-muted'); ok = false; }
+          else appendLine(decoded, 'is-accent');
+          break;
+
+        case 'base64':
+          var b64decode = /^(?:-d|--decode)(?:\s+|$)/i.test(rest);
+          var b64arg = rest.replace(/^(?:-d|--decode)(?:\s+|$)/i, '').trim();
+          if (b64decode) {
+            var dec = termDecodeBase64(b64arg);
+            if (dec == null) { appendLine('invalid base64', 'is-muted'); ok = false; }
+            else appendLine(dec, 'is-accent');
+          } else {
+            appendLine(termEncodeBase64(rest));
+          }
+          break;
+
+        case 'hex':
+          var hexDecode = /^(?:-d|--decode)(?:\s+|$)/i.test(rest);
+          var hexArg = rest.replace(/^(?:-d|--decode)(?:\s+|$)/i, '').trim();
+          if (hexDecode) {
+            var hd = termFromHex(hexArg);
+            if (hd == null) { appendLine('invalid hex', 'is-muted'); ok = false; }
+            else appendLine(hd, 'is-accent');
+          } else {
+            appendLine(termToHex(rest));
+          }
+          break;
+
+        case 'url':
+          var urlDecode = /^(?:-d|--decode)(?:\s+|$)/i.test(rest);
+          var urlArg = rest.replace(/^(?:-d|--decode)(?:\s+|$)/i, '').trim();
+          if (urlDecode) {
+            var urlOut = termUrlDecode(urlArg);
+            if (urlOut == null) { appendLine('invalid url encoding', 'is-muted'); ok = false; }
+            else appendLine(urlOut, 'is-accent');
+          } else {
+            appendLine(encodeURIComponent(rest));
+          }
+          break;
+
+        case 'bin':
+          var binDecode = /^(?:-d|--decode)(?:\s+|$)/i.test(rest);
+          var binArg = rest.replace(/^(?:-d|--decode)(?:\s+|$)/i, '').trim();
+          if (binDecode) {
+            var binOut = termFromBin(binArg);
+            if (binOut == null) { appendLine('invalid binary', 'is-muted'); ok = false; }
+            else appendLine(binOut, 'is-accent');
+          } else {
+            appendLine(termToBin(rest));
+          }
+          break;
+
+        case 'rot13':
+          appendLine(termRot13(rest));
+          break;
+
+        case 'grep':
+        case 'wc':
+        case 'rev':
+        case 'head':
+        case 'tail':
+        case 'sort':
+        case 'uniq':
+          appendLine(name + ': 需要在管道里使用，如 cat about.md | ' + name, 'is-muted');
+          ok = false;
+          break;
+
+        case 'clear':
+        case 'cls':
+          clearLog();
+          break;
+
+        default:
+          unknown(name);
+          ok = false;
+      }
+
+      return ok;
+    }
+
+    function expandHistoryLine(line) {
+      if (line === '!!') {
+        if (!history.length) return { err: 'zsh: event not found: !!' };
+        return { text: history[history.length - 1] };
+      }
+      var m = line.match(/^!(\d+)$/);
+      if (m) {
+        var n = parseInt(m[1], 10);
+        if (n < 1 || n > history.length) return { err: 'zsh: event not found: ' + line };
+        return { text: history[n - 1] };
+      }
+      return { text: line };
+    }
+
+    function run(raw) {
+      var line = String(raw == null ? '' : raw).trim();
+      if (!line) return;
+
+      /* 真终端清屏：不留命令回显，直接露出干净顶部 */
+      if (line === 'clear' || line === 'cls') {
+        histIdx = -1;
+        histDraft = '';
+        tabSession = null;
+        clearLog();
+        return;
+      }
+
+      var expanded = expandHistoryLine(line);
+      if (expanded.err) {
+        echoCommand(line);
+        appendLine(expanded.err, 'is-muted');
+        return;
+      }
+
+      var cmd = String(expanded.text == null ? '' : expanded.text);
+      if (!cmd) return;
+      if (cmd !== line) {
+        echoCommand(line);
+        echoCommand(cmd);
+      } else {
+        echoCommand(line);
+      }
+
+      rememberCommand(cmd);
+      histIdx = -1;
+      histDraft = '';
+      tabSession = null;
+
+      var segments = cmd.split(/\s*&&\s*/);
+      for (var s = 0; s < segments.length; s++) {
+        if (!segments[s].trim()) continue;
+        if (execSegment(segments[s]) === false) break;
+      }
+    }
+
+    function caretEnd() {
+      try { input.setSelectionRange(input.value.length, input.value.length); } catch (err) {}
+    }
+
+    /* Tab：首词补命令；带空格时补路径参数（cat / cd / ls）。
+       多候选先补到公共前缀，再按 Tab 列出候选并循环填入。 */
+    function termCommonPrefix(list) {
+      if (!list.length) return '';
+      var s = String(list[0]);
+      for (var i = 1; i < list.length; i++) {
+        var j = 0;
+        var other = String(list[i]);
+        while (j < s.length && j < other.length && s.charAt(j).toLowerCase() === other.charAt(j).toLowerCase()) j++;
+        s = s.slice(0, j);
+        if (!s) break;
+      }
+      return s;
+    }
+
+    function printCandidates(list) {
+      appendLine(list.join('   '), 'is-muted');
+    }
+
+    function complete() {
+      var val = input.value;
+      var pipe = val.lastIndexOf('|');
+      var base = pipe === -1 ? '' : val.slice(0, pipe + 1);
+      var scope = pipe === -1 ? val : val.slice(pipe + 1);
+      var leadMatch = scope.match(/^\s*/);
+      var lead = leadMatch ? leadMatch[0] : '';
+      var body = scope.slice(lead.length);
+      var prefix = base + lead;
+      var cut = body.lastIndexOf(' ');
+      var head = prefix;
+      var frag = body;
+      var pool = [];
+
+      if (cut === -1) {
+        pool = pipe === -1 ? TERM_COMMANDS : TERM_PIPE_COMMANDS;
+      } else {
+        head = prefix + body.slice(0, cut + 1);
+        frag = body.slice(cut + 1);
+        var cmd = body.slice(0, body.indexOf(' ')).toLowerCase();
+        if (pipe !== -1) {
+          pool = (frag.charAt(0) === '-' && (cmd === 'base64' || cmd === 'hex' || cmd === 'xxd' || cmd === 'url' || cmd === 'bin'))
+            ? ['-d', '--decode']
+            : [];
+        } else if (cmd === 'cd') {
+          pool = ['~', '..', 'posts/', 'gallery/'];
+        } else if (cmd === 'cat' || cmd === 'open') {
+          if (cwd === '~/posts') {
+            var list = listPosts();
+            pool = [];
+            for (var n = 1; n <= list.length; n++) pool.push(String(n));
+          } else {
+            pool = TERM_ROOT_FILES;
+          }
+        } else if (cmd === 'ls' || cmd === 'll') {
+          pool = frag.charAt(0) === '-' ? ['-la', '-al', '-l', '-a'] : TERM_DIRS.concat(TERM_ROOT_FILES);
+        } else if (cmd === 'theme') {
+          pool = ['dark', 'light'];
+        } else if (cmd === 'palette') {
+          pool = ['warm', 'celadon', 'slate'];
+        }
+      }
+
+      if (!pool.length) return;
+      var low = frag.toLowerCase();
+      var matches = [];
+      for (var i = 0; i < pool.length; i++) {
+        var cand = String(pool[i]);
+        if (cand.toLowerCase().indexOf(low) === 0 && cand !== frag) matches.push(cand);
+      }
+      if (!matches.length) return;
+
+      if (tabSession && tabSession.head === head && val.slice(0, head.length) === head) {
+        if (!tabSession.printed) {
+          printCandidates(tabSession.matches);
+          tabSession.printed = true;
+        }
+        tabSession.idx = (tabSession.idx + 1) % tabSession.matches.length;
+        input.value = head + tabSession.matches[tabSession.idx];
+        caretEnd();
+        return;
+      }
+
+      if (matches.length === 1) {
+        input.value = head + matches[0];
+        caretEnd();
+        tabSession = null;
+        return;
+      }
+
+      var common = termCommonPrefix(matches);
+      if (common.length > frag.length) {
+        input.value = head + common;
+        caretEnd();
+        tabSession = { head: head, frag: common, matches: matches, idx: -1, printed: false };
+        return;
+      }
+
+      printCandidates(matches);
+      tabSession = { head: head, frag: matches[0], matches: matches, idx: 0, printed: true };
+      input.value = head + matches[0];
+      caretEnd();
+    }
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var value = input.value;
+      input.value = '';
+      run(value);
+      try { input.focus({ preventScroll: true }); } catch (err) { input.focus(); }
+    });
+
+    input.addEventListener('input', function () {
+      histIdx = -1;
+      tabSession = null;
+    });
+
+    function stepHistory(dir) {
+      if (dir < 0) {
+        if (!history.length) return;
+        if (histIdx === -1) {
+          histDraft = input.value;
+          histIdx = history.length - 1;
+        } else if (histIdx > 0) {
+          histIdx--;
+        }
+        input.value = history[histIdx];
+      } else {
+        if (histIdx === -1) return;
+        if (histIdx < history.length - 1) {
+          histIdx++;
+          input.value = history[histIdx];
+        } else {
+          histIdx = -1;
+          input.value = histDraft;
+        }
+      }
+      scrollBottom();
+      caretEnd();
+      setTimeout(caretEnd, 0);
+      tabSession = null;
+    }
+
+    input.addEventListener('keydown', function (e) {
+      var key = e.key;
+
+      /* Ctrl+L：清屏并阻止浏览器聚焦地址栏 */
+      if (e.ctrlKey && !e.altKey && !e.metaKey && key && key.toLowerCase() === 'l') {
+        e.preventDefault();
+        clearLog();
+        return;
+      }
+
+      /* Ctrl+C：无选区时中断当前行，回显 PS1 + 输入 + ^C */
+      if (e.ctrlKey && !e.altKey && !e.metaKey && key && key.toLowerCase() === 'c') {
+        var selected = '';
+        try { selected = input.value.slice(input.selectionStart, input.selectionEnd); } catch (err) {}
+        if (selected) return;   // 有选区：交给浏览器复制
+        e.preventDefault();
+        echoCommand(input.value + '^C');
+        input.value = '';
+        histIdx = -1;
+        histDraft = '';
+        tabSession = null;
+        return;
+      }
+
+      /* Ctrl+U/K/W/A/E：真终端的行编辑快捷键 */
+      if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+        var ctl = key ? key.toLowerCase() : '';
+        if (ctl === 'u' || ctl === 'k' || ctl === 'w' || ctl === 'a' || ctl === 'e') {
+          e.preventDefault();
+          var val = input.value;
+          var start = input.selectionStart;
+          var end = input.selectionEnd;
+          if (typeof start !== 'number' || start < 0) start = val.length;
+          if (typeof end !== 'number' || end < 0) end = start;
+
+          if (ctl === 'a') {
+            start = 0; end = 0;
+          } else if (ctl === 'e') {
+            start = val.length; end = start;
+          } else if (ctl === 'u') {
+            input.value = start === end ? val.slice(start) : val.slice(0, start) + val.slice(end);
+            start = 0; end = 0;
+          } else if (ctl === 'k') {
+            input.value = val.slice(0, start);
+            start = input.value.length; end = start;
+          } else if (ctl === 'w') {
+            var pre = val.slice(0, start);
+            var wm = pre.match(/(?:\S+\s*|\s+)$/);
+            var cut = wm ? start - wm[0].length : 0;
+            input.value = val.slice(0, cut) + val.slice(end);
+            start = cut; end = cut;
+          }
+
+          try { input.setSelectionRange(start, end); } catch (err) {}
+          histIdx = -1;
+          histDraft = '';
+          tabSession = null;
+          return;
+        }
+      }
+
+      if (key === 'Tab') {
+        e.preventDefault();
+        complete();
+      }
+    });
+
+    /* window 捕获阶段统一接管 ↑ / ↓ 与 Ctrl+P / Ctrl+N：
+       只要焦点在终端内（无论落在 input 还是日志区），第一时间拦截历史选词，防止被页面或宿主容器抢走 */
+    termKeyHandler = function (e) {
+      // 中文输入法候选框打开时按 ↑/↓ 交给 IME，别被终端历史抢走。
+      if (e.isComposing || e.keyCode === 229) return;
+      var active = document.activeElement;
+      var inTerm = active === input || (active && term.contains(active)) || e.target === input || (e.target && term.contains(e.target));
+      if (!inTerm) return;
+      var k = e.key || '';
+      var low = k.toLowerCase();
+      var isUp = k === 'ArrowUp' || k === 'Up' || e.code === 'ArrowUp' || e.keyCode === 38 ||
+        (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && low === 'p');
+      var isDown = k === 'ArrowDown' || k === 'Down' || e.code === 'ArrowDown' || e.keyCode === 40 ||
+        (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && low === 'n');
+      if (!isUp && !isDown) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (active !== input) {
+        try { input.focus({ preventScroll: true }); } catch (err) { input.focus(); }
+      }
+      stepHistory(isUp ? -1 : 1);
+    };
+    window.addEventListener('keydown', termKeyHandler, true);
+
+    /* 点终端屏幕任意空白处立刻聚焦输入，像真终端窗口；点链接 / 按钮 / 顶栏或拖选文字时不抢焦点 */
+    term.addEventListener('click', function (e) {
+      var t = e.target;
+      if (t && t.closest && t.closest('a, button, .term-chrome')) return;
+      var sel = window.getSelection ? window.getSelection().toString() : '';
+      if (sel && sel.trim()) return;
+      try { input.focus({ preventScroll: true }); } catch (err) { input.focus(); }
+    });
+
+    /* 滚动后给顶边加柔化遮罩 */
+    screen.addEventListener('scroll', syncScrollState, { passive: true });
+
+    /* ls 输出里的文件 / 目录：委托到 log，点一下就跑对应命令 */
+    log.addEventListener('click', function (e) {
+      var btn = e.target.closest ? e.target.closest('.term-cmd-link[data-run]') : null;
+      if (!btn) return;
+      e.preventDefault();
+      run(btn.getAttribute('data-run'));
+      try { input.focus({ preventScroll: true }); } catch (err) { input.focus(); }
+    });
+
+    /* 顶部三颗圆点：清屏 / 折叠 / 大窗 */
+    var minDot = null;
+    var expDot = null;
+    function syncDotState() {
+      var min = term.classList.contains('is-minimized');
+      var exp = term.classList.contains('is-expanded');
+      if (minDot) minDot.setAttribute('aria-pressed', min ? 'true' : 'false');
+      if (expDot) expDot.setAttribute('aria-pressed', exp ? 'true' : 'false');
+    }
+
+    var dots = term.querySelectorAll('.term-dot[data-term-action]');
+    for (var d = 0; d < dots.length; d++) {
+      var action = dots[d].getAttribute('data-term-action');
+      if (action === 'minimize') minDot = dots[d];
+      else if (action === 'expand') expDot = dots[d];
+      dots[d].addEventListener('click', function () {
+        var act = this.getAttribute('data-term-action');
+        if (act === 'clear') {
+          clearLog();
+        } else if (act === 'minimize') {
+          term.classList.toggle('is-minimized');
+          if (term.classList.contains('is-minimized')) term.classList.remove('is-expanded');
+          syncDotState();
+          syncTermSize();
+        } else if (act === 'expand') {
+          term.classList.remove('is-minimized');
+          term.classList.toggle('is-expanded');
+          syncDotState();
+          syncTermSize();
+          scrollBottom();
+        }
+      });
+    }
+    syncDotState();
+
+    /* 标题栏双击：紧凑 / 大窗切换（圆点除外） */
+    var chrome = term.querySelector('.term-chrome');
+    if (chrome) {
+      chrome.addEventListener('dblclick', function (e) {
+        if (e.target.closest && e.target.closest('.term-dot')) return;
+        term.classList.remove('is-minimized');
+        term.classList.toggle('is-expanded');
+        syncDotState();
+        syncTermSize();
+        scrollBottom();
+      });
+    }
+
+    if (titleEl) {
+      titleEl.addEventListener('click', function () {
+        if (!term.classList.contains('is-minimized')) return;
+        term.classList.remove('is-minimized');
+        syncDotState();
+        syncTermSize();
+        scrollBottom();
+      });
+    }
+
+    syncPath();
+    syncTermSize();
+    termResizeHandler = syncTermSize;
+    window.addEventListener('resize', termResizeHandler);
+    var bootTime = new Date();
+    appendLine('Last login: ' + stamp(bootTime) + ' on ttys001', 'is-muted');
+    appendLine('输入 help 查看可用指令', 'is-muted');
+    scrollBottom();
+  }
+
   function enhance() {
     syncThemeButton();
     syncPaletteButtons();
+    syncThemeColor();
     syncBodyClass();
+    initTerminal();
     addCopyButtons();
     initLightbox();
     initToc();

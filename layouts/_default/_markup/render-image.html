@@ -9,7 +9,7 @@
 {{- if and (ne $dest "") (or (hasPrefix $lowerDest "https://") (hasPrefix $lowerDest "http://")) -}}
   {{- $safeDest = true -}}
 {{- else if not $hasScheme -}}
-  {{- if not (hasPrefix $dest "//") -}}{{- $safeDest = true -}}{{- end -}}
+  {{- if not (or (hasPrefix $dest "//") (hasPrefix $dest "\\") (hasPrefix $dest "/\\")) -}}{{- $safeDest = true -}}{{- end -}}
 {{- end -}}
 {{- $res := .Page.Resources.GetMatch $dest -}}
 {{- if not $res -}}{{- $res = .Page.Resources.GetMatch (strings.TrimPrefix "./" $dest) -}}{{- end -}}
