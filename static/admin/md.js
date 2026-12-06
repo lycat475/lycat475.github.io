@@ -233,8 +233,8 @@
         escapeHtml(href) + '</a>');
     });
 
-    // 7. GFM 硬换行（行尾两个空格）。
-    text = text.replace(/ {2,}\n/g, function () { return token('<br>'); });
+    // 7. GFM / CommonMark 硬换行（行尾两个空格或反斜杠 + 换行）。
+    text = text.replace(/(?: {2,}|\\)\n/g, function () { return token('<br>'); });
 
     // 8. 其余文本整体转义。
     var s = escapeHtml(text);
@@ -247,7 +247,9 @@
       return ' ';
     });
 
-    // 10. 强调。Token 内的内容不会被这些正则碰到。
+    // 10. 强调（先粗斜体再粗体再斜体）。Token 内的内容不会被这些正则碰到。
+    s = s.replace(/\*\*\*(?=\S)([^\n]*?\S)\*\*\*/g, '<strong><em>$1</em></strong>');
+    s = s.replace(/___(?=\S)([^\n]*?\S)___/g, '<strong><em>$1</em></strong>');
     s = s.replace(/\*\*(?=\S)([^\n]*?\S)\*\*/g, '<strong>$1</strong>');
     s = s.replace(/__(?=\S)([^\n]*?\S)__/g, '<strong>$1</strong>');
     s = s.replace(/~~(?=\S)([^\n]*?\S)~~/g, '<del>$1</del>');
@@ -424,7 +426,8 @@
           i++;
         }
         var lang = (fence.info.split(/\s+/)[0] || '').replace(/[^\w+#-]/g, '');
-        out.push('<pre><code' + (lang ? ' class="language-' + lang + '"' : '') + '>' +
+        out.push('<pre' + (lang ? ' data-lang="' + attrValue(lang) + '"' : '') + '><code' +
+          (lang ? ' class="language-' + attrValue(lang) + '"' : '') + '>' +
           escapeHtml(code.join('\n')) + '</code></pre>');
         continue;
       }
@@ -446,7 +449,7 @@
         continue;
       }
 
-      // 引用
+      // 引用 & GitHub/Hugo Alerts 提示框
       if (/^ {0,3}>/.test(line)) {
         var quote = [];
         while (i < lines.length) {
@@ -469,7 +472,18 @@
             break;
           }
         }
-        out.push('<blockquote>' + parseBlocks(quote, state) + '</blockquote>');
+        var alertMatch = quote.length ? /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(.*)$/i.exec(quote[0].trim()) : null;
+        if (alertMatch) {
+          var alertKind = alertMatch[1].toLowerCase();
+          var alertLabels = { note: '备注', tip: '提示', important: '重要', warning: '注意', caution: '警告' };
+          var alertTitle = alertMatch[2].trim() || alertLabels[alertKind] || alertMatch[1];
+          var alertBody = quote.slice(1);
+          out.push('<blockquote class="md-alert md-alert-' + alertKind + '">' +
+            '<p class="md-alert-title">' + escapeHtml(alertTitle) + '</p>' +
+            parseBlocks(alertBody, state) + '</blockquote>');
+        } else {
+          out.push('<blockquote>' + parseBlocks(quote, state) + '</blockquote>');
+        }
         continue;
       }
 

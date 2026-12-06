@@ -3115,6 +3115,34 @@
      Markdown 编辑器增强（文章正文 + 关于页共用）
      ============================================================ */
 
+  var CODE_LANGS = [
+    'plain', 'python', 'bash', 'sh', 'c', 'cpp', 'asm', 'php', 'sql',
+    'javascript', 'typescript', 'go', 'rust', 'java', 'http',
+    'html', 'css', 'json', 'yaml', 'toml', 'xml', 'dockerfile', 'diff', 'markdown'
+  ];
+  var CODE_LANG_KEY = 'lycat_admin_code_lang';
+  var openToolbarMenu = null;
+
+  function closeToolbarMenu() {
+    if (!openToolbarMenu) return;
+    var cur = openToolbarMenu;
+    openToolbarMenu = null;
+    if (cur.panel) cur.panel.hidden = true;
+    if (cur.btn) cur.btn.setAttribute('aria-expanded', 'false');
+    if (cur.wrap) cur.wrap.classList.remove('is-open');
+  }
+
+  function scrollTextareaToOffset(ta, offset) {
+    if (!ta) return;
+    var before = ta.value.slice(0, Math.max(0, offset));
+    var lineIdx = before.split('\n').length - 1;
+    var cs = window.getComputedStyle ? window.getComputedStyle(ta) : null;
+    var lh = cs ? parseFloat(cs.lineHeight) : 26;
+    if (!lh || isNaN(lh)) lh = 26;
+    var targetTop = Math.max(0, lineIdx * lh - ta.clientHeight * 0.35);
+    ta.scrollTop = targetTop;
+  }
+
   function selectedLineBounds(value, start, end) {
     var from = value.lastIndexOf('\n', start - 1) + 1;
     var probe = end;
@@ -3196,6 +3224,10 @@
           inner.slice(0, open.length) === open && inner.slice(inner.length - close.length) === close) {
         var bare = inner.slice(open.length, inner.length - close.length);
         replaceRange(ta, start, end, bare, start, start + bare.length);
+      } else if (unwrap && start >= open.length &&
+          value.slice(start - open.length, start) === open &&
+          value.slice(end, end + close.length) === close) {
+        replaceRange(ta, start - open.length, end + close.length, inner, start - open.length, end - open.length);
       } else {
         replaceRange(ta, start, end, open + inner + close, start + open.length, end + open.length);
       }
@@ -3204,6 +3236,28 @@
 
     var ph = placeholder || '';
     replaceRange(ta, start, end, open + ph + close, start + open.length, start + open.length + ph.length);
+  }
+
+  function applyHeading(ta, level) {
+    if (!level) {
+      transformSelectedLines(ta, function (lines) {
+        return lines.map(function (line) { return line.replace(/^#{1,6}[ \t]+/, ''); });
+      });
+      return;
+    }
+    var hashes = '';
+    for (var i = 0; i < level; i++) hashes += '#';
+    var prefix = hashes + ' ';
+    var exactRe = new RegExp('^' + hashes + '[ \\t]+');
+    transformSelectedLines(ta, function (lines) {
+      var content = lines.filter(function (line) { return line.trim(); });
+      var all = content.length > 0 && content.every(function (line) { return exactRe.test(line); });
+      return lines.map(function (line) {
+        if (!line.trim()) return line;
+        if (all) return line.replace(exactRe, '');
+        return prefix + line.replace(/^#{1,6}[ \t]+/, '');
+      });
+    });
   }
 
   function applyLinePrefix(ta, prefix, testRe, stripRe) {
@@ -3216,6 +3270,103 @@
         return prefix + line.replace(stripRe, '');
       });
     });
+  }
+
+  function applyOrderedList(ta) {
+    var testRe = /^\d+[.)][ \t]+/;
+    var stripRe = /^(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|>\s?)/;
+    transformSelectedLines(ta, function (lines) {
+      var content = lines.filter(function (line) { return line.trim(); });
+      var all = content.length > 0 && content.every(function (line) { return testRe.test(line); });
+      var num = 1;
+      return lines.map(function (line) {
+        if (!line.trim()) return line;
+        if (all) return line.replace(testRe, '');
+        return (num++) + '. ' + line.replace(stripRe, '');
+      });
+    });
+  }
+
+  function applyTaskList(ta) {
+    var uncheckedRe = /^[-*+][ \t]+\[ \][ \t]+/;
+    var checkedRe = /^[-*+][ \t]+\[[xX]\][ \t]+/;
+    var stripRe = /^(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|>\s?)/;
+    transformSelectedLines(ta, function (lines) {
+      var content = lines.filter(function (line) { return line.trim(); });
+      var allUnchecked = content.length > 0 && content.every(function (line) { return uncheckedRe.test(line); });
+      var allChecked = content.length > 0 && content.every(function (line) { return checkedRe.test(line); });
+      return lines.map(function (line) {
+        if (!line.trim()) return line;
+        if (allUnchecked) return line.replace(uncheckedRe, '- [x] ');
+        if (allChecked) return line.replace(checkedRe, '');
+        return '- [ ] ' + line.replace(stripRe, '');
+      });
+    });
+  }
+
+  function insertHardBreak(ta) {
+    var value = ta.value;
+    var start = ta.selectionStart;
+    var end = ta.selectionEnd;
+    var before = value.slice(0, start);
+    var prefix = / {2}$/.test(before) ? '' : (/ $/.test(before) ? ' ' : '  ');
+    var text = prefix + '\n';
+    replaceRange(ta, start, end, text, start + text.length, start + text.length);
+  }
+
+  function insertParagraphBreak(ta) {
+    var value = ta.value;
+    var start = ta.selectionStart;
+    var end = ta.selectionEnd;
+    var before = value.slice(0, start);
+    var text = /\n\n$/.test(before) ? '' : (/\n$/.test(before) ? '\n' : '\n\n');
+    if (!text) text = '\n\n';
+    replaceRange(ta, start, end, text, start + text.length, start + text.length);
+  }
+
+  function clearFormatting(ta) {
+    var value = ta.value;
+    var start = ta.selectionStart;
+    var end = ta.selectionEnd;
+    if (end > start) {
+      var raw = value.slice(start, end);
+      var cleaned = raw
+        .replace(/^\s*(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+(?:\[[ xX]\][ \t]+)?|\d+[.)][ \t]+)/gm, '')
+        .replace(/\*\*\*([^\n*]+?)\*\*\*/g, '$1')
+        .replace(/___([^\n_]+?)___/g, '$1')
+        .replace(/\*\*([^\n*]+?)\*\*/g, '$1')
+        .replace(/__([^\n_]+?)__/g, '$1')
+        .replace(/~~([^\n~]+?)~~/g, '$1')
+        .replace(/`([^`\n]+?)`/g, '$1')
+        .replace(/(^|[^*])\*([^\n*]+?)\*(?!\*)/g, '$1$2')
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+      if (cleaned !== raw) {
+        replaceRange(ta, start, end, cleaned, start, start + cleaned.length);
+      }
+      return;
+    }
+    transformSelectedLines(ta, function (lines) {
+      return lines.map(function (line) {
+        return line.replace(/^(#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+(?:\[[ xX]\][ \t]+)?|\d+[.)][ \t]+)/, '');
+      });
+    });
+  }
+
+  function insertCallout(ta, kind) {
+    var tag = String(kind || 'NOTE').toUpperCase();
+    var value = ta.value;
+    var start = ta.selectionStart;
+    var end = ta.selectionEnd;
+    var selected = value.slice(start, end);
+    var lead = start > 0 && value.charAt(start - 1) !== '\n' ? '\n\n' : (start > 1 && value.charAt(start - 2) !== '\n' ? '\n' : '');
+    var body = selected
+      ? selected.split('\n').map(function (line) { return '> ' + line; }).join('\n')
+      : '> 在这里写说明内容';
+    var head = '> [!' + tag + ']\n';
+    var text = lead + head + body + '\n';
+    var selStart = start + lead.length + head.length + 2;
+    var selEnd = selected ? start + lead.length + head.length + body.length : selStart + 8;
+    replaceRange(ta, start, end, text, selStart, selEnd);
   }
 
   function insertCodeBlock(ta, lang) {
@@ -3233,40 +3384,74 @@
     replaceRange(ta, start, end, text, innerStart, innerStart + selected.length);
   }
 
-  function insertTable(ta) {
+  function insertTable(ta, cols, rows, align) {
+    cols = Math.max(2, Math.min(8, Number(cols) || 3));
+    rows = Math.max(1, Math.min(8, Number(rows) || 2));
+    var sepCell = align === 'center' ? ':---:' : (align === 'right' ? '---:' : (align === 'left' ? ':---' : '---'));
+    var headers = [];
+    var seps = [];
+    var empties = [];
+    for (var c = 1; c <= cols; c++) {
+      headers.push('列 ' + c);
+      seps.push(sepCell);
+      empties.push(' ');
+    }
+    var lines = [
+      '| ' + headers.join(' | ') + ' |',
+      '| ' + seps.join(' | ') + ' |'
+    ];
+    for (var r = 0; r < rows; r++) {
+      lines.push('| ' + empties.join(' | ') + ' |');
+    }
     var value = ta.value;
     var start = ta.selectionStart;
     var end = ta.selectionEnd;
-    var lead = start > 0 && value.charAt(start - 1) !== '\n' ? '\n' : '';
-    var text = lead + '| 列 1 | 列 2 | 列 3 |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |\n';
-    replaceRange(ta, start, end, text, start + lead.length + 2, start + lead.length + 3);
+    var lead = start > 0 && value.charAt(start - 1) !== '\n' ? '\n\n' : '';
+    var text = lead + lines.join('\n') + '\n';
+    replaceRange(ta, start, end, text, start + lead.length + 2, start + lead.length + 5);
   }
 
   function insertHr(ta) {
     var value = ta.value;
     var start = ta.selectionStart;
     var end = ta.selectionEnd;
-    var lead = start > 0 && value.charAt(start - 1) !== '\n' ? '\n' : '';
-    var text = lead + '---\n';
+    var lead = start > 0 && value.charAt(start - 1) !== '\n' ? '\n\n' : '';
+    var text = lead + '---\n\n';
     replaceRange(ta, start, end, text, start + text.length, start + text.length);
   }
 
   function insertFootnote(ta) {
     var value = ta.value;
+    var start = ta.selectionStart;
+    var end = ta.selectionEnd;
     var n = 1;
     var re = /\[\^(\d+)\]/g;
     var m;
     while ((m = re.exec(value))) n = Math.max(n, parseInt(m[1], 10) + 1);
     var ref = '[^' + n + ']';
-    replaceRange(ta, ta.selectionStart, ta.selectionEnd, ref,
-      ta.selectionStart + ref.length, ta.selectionStart + ref.length);
+    var afterRef = value.slice(0, start) + ref + value.slice(end);
+    var hasTailDef = /\n\[\^\d+\]:[^\n]*\n?$/.test(afterRef);
+    var tailSep = hasTailDef ? (/\n$/.test(afterRef) ? '' : '\n') : (/\n\n$/.test(afterRef) ? '' : (/\n$/.test(afterRef) ? '\n' : '\n\n'));
+    var def = tailSep + '[^' + n + ']: 脚注内容\n';
+    var nextVal = afterRef + def;
+    var defStart = afterRef.length + tailSep.length + ('[^' + n + ']: ').length;
+    replaceRange(ta, 0, value.length, nextVal, defStart, defStart + 4);
+    scrollTextareaToOffset(ta, defStart);
   }
 
-  function insertLink(ta) {
+  function insertLink(ta, customLabel, customHref, customTitle) {
     var value = ta.value;
     var start = ta.selectionStart;
     var end = ta.selectionEnd;
     var selected = value.slice(start, end);
+    if (customHref !== undefined) {
+      var label = (customLabel || selected || '链接文字').trim() || '链接文字';
+      var href = String(customHref || '').trim() || 'https://';
+      var title = String(customTitle || '').trim().replace(/"/g, '\\"');
+      var out = '[' + label + '](' + href + (title ? ' "' + title + '"' : '') + ')';
+      replaceRange(ta, start, end, out, start + out.length, start + out.length);
+      return;
+    }
     if (selected) {
       var text = '[' + selected + '](https://)';
       replaceRange(ta, start, end, text, start + selected.length + 3, start + selected.length + 11);
@@ -3276,78 +3461,671 @@
     }
   }
 
+  function extractHeadings(text) {
+    var lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+    var list = [];
+    var inFence = false;
+    var fenceChar = '';
+    var fenceLen = 0;
+    var offset = 0;
+
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      var fm = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+      if (fm) {
+        if (!inFence) {
+          inFence = true;
+          fenceChar = fm[1].charAt(0);
+          fenceLen = fm[1].length;
+        } else if (fm[1].charAt(0) === fenceChar && fm[1].length >= fenceLen && /^ {0,3}(`{3,}|~{3,})[ \t]*$/.test(line)) {
+          inFence = false;
+        }
+      } else if (!inFence) {
+        var hm = /^ {0,3}(#{1,6})[ \t]+(.*)$/.exec(line);
+        if (hm) {
+          list.push({
+            level: hm[1].length,
+            text: hm[2].replace(/[ \t]+#+[ \t]*$/, '').trim() || ('标题 ' + (list.length + 1)),
+            line: i + 1,
+            offset: offset,
+            length: line.length
+          });
+        }
+      }
+      offset += line.length + 1;
+    }
+    return list;
+  }
+
   function runFormatCommand(ta, cmd, toolbar) {
     if (!ta) return;
-    if (cmd === 'h2') return applyLinePrefix(ta, '## ', /^##[ \t]+/, /^#{1,6}[ \t]+/);
-    if (cmd === 'h3') return applyLinePrefix(ta, '### ', /^###[ \t]+/, /^#{1,6}[ \t]+/);
+    if (/^h[0-6]$/.test(cmd)) return applyHeading(ta, Number(cmd.charAt(1)));
     if (cmd === 'bold') return wrapSelection(ta, '**', '**', '', true);
     if (cmd === 'italic') return wrapSelection(ta, '*', '*', '', true);
+    if (cmd === 'bolditalic') return wrapSelection(ta, '***', '***', '', true);
     if (cmd === 'strike') return wrapSelection(ta, '~~', '~~', '', true);
     if (cmd === 'code') return wrapSelection(ta, '`', '`', '', true);
+    if (cmd === 'br') return insertHardBreak(ta);
+    if (cmd === 'para') return insertParagraphBreak(ta);
+    if (cmd === 'clear') return clearFormatting(ta);
     if (cmd === 'link') return insertLink(ta);
     if (cmd === 'quote') return applyLinePrefix(ta, '> ', /^>[ \t]?/, /^(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|>\s?)/);
     if (cmd === 'ul') return applyLinePrefix(ta, '- ', /^[-*+][ \t]+(?!\[[ xX]\])/, /^(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|>\s?)/);
-    if (cmd === 'ol') return applyLinePrefix(ta, '1. ', /^\d+[.)][ \t]+/, /^(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|>\s?)/);
-    if (cmd === 'task') return applyLinePrefix(ta, '- [ ] ', /^[-*+][ \t]+\[[ xX]\][ \t]+/, /^(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|>\s?)/);
-    if (cmd === 'table') return insertTable(ta);
+    if (cmd === 'ol') return applyOrderedList(ta);
+    if (cmd === 'task') return applyTaskList(ta);
+    if (cmd === 'indent') return handleTab(ta, false);
+    if (cmd === 'outdent') return handleTab(ta, true);
+    if (cmd === 'table') return insertTable(ta, 3, 2, '');
     if (cmd === 'hr') return insertHr(ta);
     if (cmd === 'footnote') return insertFootnote(ta);
+    if (cmd === 'undo') {
+      ta.focus();
+      try { document.execCommand('undo'); } catch (err) {}
+      return;
+    }
+    if (cmd === 'redo') {
+      ta.focus();
+      try { document.execCommand('redo'); } catch (err) {}
+      return;
+    }
     if (cmd === 'codeblock') {
       var select = toolbar ? toolbar.querySelector('.code-lang') : null;
       return insertCodeBlock(ta, select ? select.value : 'plain');
     }
   }
 
-  function buildFormatToolbar(container, ta) {
-    if (!container || container.getAttribute('data-ready') === '1') return;
+  function createToolbarPopover(label, title, extraClass) {
+    var wrap = document.createElement('div');
+    wrap.className = 'tool-menu' + (extraClass ? ' ' + extraClass : '');
+
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tool-btn tool-menu-trigger';
+    btn.textContent = label;
+    btn.setAttribute('title', title);
+    btn.setAttribute('aria-label', title);
+    btn.setAttribute('aria-haspopup', 'true');
+    btn.setAttribute('aria-expanded', 'false');
+
+    var panel = document.createElement('div');
+    panel.className = 'tool-popover';
+    panel.hidden = true;
+
+    wrap.appendChild(btn);
+    wrap.appendChild(panel);
+    return { wrap: wrap, btn: btn, panel: panel };
+  }
+
+  function positionToolbarPopover(menu) {
+    if (!menu || !menu.panel || !menu.btn) return;
+    var r = menu.btn.getBoundingClientRect();
+    var p = menu.panel;
+    p.style.left = '0px';
+    p.style.top = '0px';
+    var pw = p.offsetWidth || 180;
+    var ph = p.offsetHeight || 200;
+    var left = Math.max(8, Math.min(r.left, window.innerWidth - pw - 8));
+    var top = r.bottom + 4;
+    if (top + ph > window.innerHeight - 8 && r.top - ph - 4 > 8) {
+      top = r.top - ph - 4;
+    }
+    p.style.left = Math.round(left) + 'px';
+    p.style.top = Math.round(top) + 'px';
+  }
+
+  function toggleToolbarPopover(menu, onOpen) {
+    if (openToolbarMenu && openToolbarMenu.wrap === menu.wrap) {
+      closeToolbarMenu();
+      return;
+    }
+    closeToolbarMenu();
+    if (typeof onOpen === 'function') onOpen(menu.panel);
+    menu.panel.hidden = false;
+    menu.btn.setAttribute('aria-expanded', 'true');
+    menu.wrap.classList.add('is-open');
+    openToolbarMenu = menu;
+    positionToolbarPopover(menu);
+  }
+
+  function buildFindReplaceBar(anchor, ta) {
+    if (!anchor || !anchor.parentNode) return null;
+    var bar = document.createElement('div');
+    bar.className = 'find-bar';
+    bar.hidden = true;
+    bar.setAttribute('role', 'search');
+    bar.setAttribute('aria-label', '查找与替换');
+
+    var findInput = document.createElement('input');
+    findInput.type = 'search';
+    findInput.className = 'find-input';
+    findInput.placeholder = '查找…';
+    findInput.setAttribute('aria-label', '查找内容');
+
+    var replaceInput = document.createElement('input');
+    replaceInput.type = 'text';
+    replaceInput.className = 'find-input';
+    replaceInput.placeholder = '替换为…';
+    replaceInput.setAttribute('aria-label', '替换为');
+
+    var caseBtn = document.createElement('button');
+    caseBtn.type = 'button';
+    caseBtn.className = 'tool-btn find-case';
+    caseBtn.textContent = 'Aa';
+    caseBtn.title = '区分大小写';
+    caseBtn.setAttribute('aria-pressed', 'false');
+
+    var countEl = document.createElement('span');
+    countEl.className = 'find-count';
+    countEl.textContent = '0/0';
+
+    function makeBtn(text, title) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tool-btn';
+      b.textContent = text;
+      b.title = title;
+      b.setAttribute('aria-label', title);
+      return b;
+    }
+
+    var prevBtn = makeBtn('↑', '上一个（Shift+Enter）');
+    var nextBtn = makeBtn('↓', '下一个（Enter）');
+    var repBtn = makeBtn('替换', '替换当前命中');
+    var repAllBtn = makeBtn('全部', '全部替换');
+    var closeBtn = makeBtn('×', '关闭查找（Esc）');
+
+    bar.appendChild(findInput);
+    bar.appendChild(caseBtn);
+    bar.appendChild(countEl);
+    bar.appendChild(prevBtn);
+    bar.appendChild(nextBtn);
+    bar.appendChild(replaceInput);
+    bar.appendChild(repBtn);
+    bar.appendChild(repAllBtn);
+    bar.appendChild(closeBtn);
+
+    anchor.parentNode.insertBefore(bar, anchor.nextSibling);
+
+    var matchCase = false;
+    var matches = [];
+    var currentIdx = -1;
+
+    function computeMatches() {
+      matches = [];
+      var q = findInput.value;
+      if (!q) {
+        currentIdx = -1;
+        countEl.textContent = '0/0';
+        return;
+      }
+      var hay = matchCase ? ta.value : ta.value.toLowerCase();
+      var needle = matchCase ? q : q.toLowerCase();
+      var pos = 0;
+      while (pos <= hay.length - needle.length) {
+        var found = hay.indexOf(needle, pos);
+        if (found === -1) break;
+        matches.push({ start: found, end: found + q.length });
+        pos = found + Math.max(1, needle.length);
+      }
+      if (!matches.length) {
+        currentIdx = -1;
+        countEl.textContent = '0/0';
+      } else {
+        if (currentIdx >= matches.length) currentIdx = 0;
+        countEl.textContent = (currentIdx >= 0 ? currentIdx + 1 : 0) + '/' + matches.length;
+      }
+    }
+
+    function jumpTo(idx, focusEditor) {
+      computeMatches();
+      if (!matches.length) return;
+      currentIdx = ((idx % matches.length) + matches.length) % matches.length;
+      var hit = matches[currentIdx];
+      countEl.textContent = (currentIdx + 1) + '/' + matches.length;
+      ta.setSelectionRange(hit.start, hit.end);
+      scrollTextareaToOffset(ta, hit.start);
+      if (focusEditor) ta.focus();
+    }
+
+    function nextMatch(dir) {
+      computeMatches();
+      if (!matches.length) return;
+      if (currentIdx === -1) {
+        var cursor = ta.selectionStart || 0;
+        var pick = 0;
+        for (var i = 0; i < matches.length; i++) {
+          if (matches[i].start >= cursor) { pick = i; break; }
+        }
+        jumpTo(pick, false);
+        return;
+      }
+      jumpTo(currentIdx + dir, false);
+    }
+
+    function replaceCurrent() {
+      computeMatches();
+      if (!matches.length) return;
+      var q = findInput.value;
+      var sel = ta.value.slice(ta.selectionStart, ta.selectionEnd);
+      var isMatched = matchCase ? sel === q : sel.toLowerCase() === q.toLowerCase();
+      if (!isMatched) {
+        nextMatch(1);
+        return;
+      }
+      var rep = replaceInput.value;
+      var s = ta.selectionStart;
+      replaceRange(ta, s, ta.selectionEnd, rep, s, s + rep.length);
+      computeMatches();
+      if (matches.length) {
+        var nextIdx = 0;
+        for (var i = 0; i < matches.length; i++) {
+          if (matches[i].start >= s + rep.length) { nextIdx = i; break; }
+        }
+        jumpTo(nextIdx, false);
+      }
+      findInput.focus();
+    }
+
+    function replaceAll() {
+      var q = findInput.value;
+      if (!q) return;
+      computeMatches();
+      if (!matches.length) return;
+      var rep = replaceInput.value;
+      var out = '';
+      var last = 0;
+      for (var i = 0; i < matches.length; i++) {
+        out += ta.value.slice(last, matches[i].start) + rep;
+        last = matches[i].end;
+      }
+      out += ta.value.slice(last);
+      var n = matches.length;
+      replaceRange(ta, 0, ta.value.length, out, 0, 0);
+      computeMatches();
+      toast('已替换 ' + n + ' 处。');
+      findInput.focus();
+    }
+
+    function openBar(focusReplace) {
+      bar.hidden = false;
+      var sel = ta.value.slice(ta.selectionStart, ta.selectionEnd);
+      if (sel && sel.indexOf('\n') === -1 && sel.length <= 80) {
+        findInput.value = sel;
+      }
+      computeMatches();
+      if (focusReplace && findInput.value) {
+        replaceInput.focus();
+        replaceInput.select();
+      } else {
+        findInput.focus();
+        findInput.select();
+      }
+    }
+
+    function closeBar() {
+      if (bar.hidden) return false;
+      bar.hidden = true;
+      ta.focus();
+      return true;
+    }
+
+    on(findInput, 'input', function () { currentIdx = -1; computeMatches(); if (matches.length) nextMatch(1); });
+    on(findInput, 'keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); nextMatch(e.shiftKey ? -1 : 1); }
+      else if (e.key === 'Escape') { e.preventDefault(); closeBar(); }
+    });
+    on(replaceInput, 'keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); replaceCurrent(); }
+      else if (e.key === 'Escape') { e.preventDefault(); closeBar(); }
+    });
+    on(caseBtn, 'click', function () {
+      matchCase = !matchCase;
+      caseBtn.setAttribute('aria-pressed', matchCase ? 'true' : 'false');
+      caseBtn.classList.toggle('is-active', matchCase);
+      currentIdx = -1;
+      computeMatches();
+    });
+    on(prevBtn, 'click', function () { nextMatch(-1); });
+    on(nextBtn, 'click', function () { nextMatch(1); });
+    on(repBtn, 'click', replaceCurrent);
+    on(repAllBtn, 'click', replaceAll);
+    on(closeBtn, 'click', closeBar);
+    on(ta, 'input', function () { if (!bar.hidden) computeMatches(); });
+
+    return { open: openBar, close: closeBar, isOpen: function () { return !bar.hidden; } };
+  }
+
+  function buildFormatToolbar(container, ta, findBar) {
+    if (!container || container.getAttribute('data-ready') === '1') return { syncState: function () {} };
     container.setAttribute('data-ready', '1');
 
-    var groups = [
-      [{ text: 'H2', title: '二级标题', cmd: 'h2' }, { text: 'H3', title: '三级标题', cmd: 'h3' }],
-      [{ text: 'B', title: '加粗（Ctrl+B）', cmd: 'bold' }, { text: 'I', title: '斜体（Ctrl+I）', cmd: 'italic' },
-       { text: 'S', title: '删除线', cmd: 'strike' }, { text: 'code', title: '行内代码（Ctrl+E）', cmd: 'code' }],
-      [{ text: '代码块', title: '插入代码块', cmd: 'codeblock' }, { text: '引用', title: '引用', cmd: 'quote' },
-       { text: '列表', title: '无序列表', cmd: 'ul' }, { text: '1.', title: '有序列表', cmd: 'ol' },
-       { text: '任务', title: '任务清单', cmd: 'task' }],
-      [{ text: '链接', title: '链接（Ctrl+K）', cmd: 'link' }, { text: '表格', title: '插入 3×2 表格', cmd: 'table' },
-       { text: '分割线', title: '分割线', cmd: 'hr' }, { text: '脚注', title: '脚注 [^1]', cmd: 'footnote' }]
-    ];
+    function makeGroup() {
+      var g = document.createElement('div');
+      g.className = 'format-group';
+      container.appendChild(g);
+      return g;
+    }
 
-    groups.forEach(function (items, index) {
-      var group = document.createElement('div');
-      group.className = 'format-group';
-      items.forEach(function (item) {
-        var btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'tool-btn';
-        btn.textContent = item.text;
-        btn.setAttribute('title', item.title);
-        btn.setAttribute('aria-label', item.title);
-        btn.setAttribute('data-cmd', item.cmd);
-        group.appendChild(btn);
+    function makeToolBtn(item) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tool-btn' + (item.cls ? ' ' + item.cls : '');
+      btn.textContent = item.text;
+      btn.setAttribute('title', item.title);
+      btn.setAttribute('aria-label', item.title);
+      if (item.cmd) btn.setAttribute('data-cmd', item.cmd);
+      return btn;
+    }
+
+    /* 1. 标题下拉（正文 + H1 ~ H6） */
+    var gHeading = makeGroup();
+    var headingMenu = createToolbarPopover('正文 ▾', '标题级别（Ctrl+0~6）', 'menu-heading');
+    var headingItems = [
+      { level: 0, tag: 'P', label: '正文', key: 'Ctrl+0' },
+      { level: 1, tag: 'H1', label: '一级标题', key: 'Ctrl+1' },
+      { level: 2, tag: 'H2', label: '二级标题', key: 'Ctrl+2' },
+      { level: 3, tag: 'H3', label: '三级标题', key: 'Ctrl+3' },
+      { level: 4, tag: 'H4', label: '四级标题', key: 'Ctrl+4' },
+      { level: 5, tag: 'H5', label: '五级标题', key: 'Ctrl+5' },
+      { level: 6, tag: 'H6', label: '六级标题', key: 'Ctrl+6' }
+    ];
+    headingItems.forEach(function (item) {
+      var opt = document.createElement('button');
+      opt.type = 'button';
+      opt.className = 'pop-item pop-h' + item.level;
+      opt.setAttribute('data-h-level', String(item.level));
+      var main = document.createElement('span');
+      main.className = 'pop-item-main';
+      main.textContent = (item.level ? item.tag + ' ' : '') + item.label;
+      var kbd = document.createElement('span');
+      kbd.className = 'pop-item-kbd';
+      kbd.textContent = item.key;
+      opt.appendChild(main);
+      opt.appendChild(kbd);
+      on(opt, 'click', function () {
+        closeToolbarMenu();
+        applyHeading(ta, item.level);
       });
-      if (index === 2) {
-        var select = document.createElement('select');
-        select.className = 'code-lang';
-        select.setAttribute('aria-label', '代码块语言');
-        select.setAttribute('title', '代码块语言');
-        ['plain', 'python', 'bash', 'sql', 'js', 'html', 'yaml'].forEach(function (lang) {
-          var opt = document.createElement('option');
-          opt.value = lang;
-          opt.textContent = lang;
-          select.appendChild(opt);
-        });
-        group.appendChild(select);
-      }
-      container.appendChild(group);
+      headingMenu.panel.appendChild(opt);
     });
+    on(headingMenu.btn, 'click', function (e) {
+      e.stopPropagation();
+      toggleToolbarPopover(headingMenu);
+    });
+    gHeading.appendChild(headingMenu.wrap);
+
+    /* 2. 行内格式 & 换行 */
+    var gInline = makeGroup();
+    [
+      { text: 'B', title: '加粗（Ctrl+B）', cmd: 'bold', cls: 'is-bold' },
+      { text: 'I', title: '斜体（Ctrl+I）', cmd: 'italic', cls: 'is-italic' },
+      { text: 'BI', title: '粗斜体', cmd: 'bolditalic', cls: 'is-bold is-italic' },
+      { text: 'S', title: '删除线（Ctrl+Shift+X）', cmd: 'strike', cls: 'is-strike' },
+      { text: 'code', title: '行内代码（Ctrl+E）', cmd: 'code' },
+      { text: '换行', title: '硬换行 <br>（Shift+Enter）', cmd: 'br' },
+      { text: '分段', title: '插入空行分段', cmd: 'para' },
+      { text: '清除', title: '清除格式', cmd: 'clear' }
+    ].forEach(function (item) { gInline.appendChild(makeToolBtn(item)); });
+
+    /* 3. 块级 & 列表 */
+    var gBlock = makeGroup();
+    gBlock.appendChild(makeToolBtn({ text: '引用', title: '引用（Ctrl+Shift+Q）', cmd: 'quote' }));
+
+    var calloutMenu = createToolbarPopover('提示 ▾', '插入提示框（Callout）', 'menu-callout');
+    [
+      { kind: 'NOTE', label: 'NOTE · 备注' },
+      { kind: 'TIP', label: 'TIP · 提示' },
+      { kind: 'IMPORTANT', label: 'IMPORTANT · 重要' },
+      { kind: 'WARNING', label: 'WARNING · 注意' },
+      { kind: 'CAUTION', label: 'CAUTION · 警告' }
+    ].forEach(function (c) {
+      var opt = document.createElement('button');
+      opt.type = 'button';
+      opt.className = 'pop-item pop-alert-' + c.kind.toLowerCase();
+      opt.textContent = c.label;
+      on(opt, 'click', function () {
+        closeToolbarMenu();
+        insertCallout(ta, c.kind);
+      });
+      calloutMenu.panel.appendChild(opt);
+    });
+    on(calloutMenu.btn, 'click', function (e) {
+      e.stopPropagation();
+      toggleToolbarPopover(calloutMenu);
+    });
+    gBlock.appendChild(calloutMenu.wrap);
+
+    [
+      { text: '列表', title: '无序列表（Ctrl+Shift+8）', cmd: 'ul' },
+      { text: '1.', title: '有序列表（Ctrl+Shift+7）', cmd: 'ol' },
+      { text: '任务', title: '任务清单（Ctrl+Shift+9，再点切完成）', cmd: 'task' },
+      { text: '⇤', title: '减少缩进（Shift+Tab）', cmd: 'outdent' },
+      { text: '⇥', title: '增加缩进（Tab）', cmd: 'indent' }
+    ].forEach(function (item) { gBlock.appendChild(makeToolBtn(item)); });
+
+    /* 4. 代码块 + 链接 + 表格矩阵 + 分割线 + 脚注 */
+    var gInsert = makeGroup();
+    gInsert.appendChild(makeToolBtn({ text: '代码块', title: '插入代码块（Ctrl+Shift+C）', cmd: 'codeblock' }));
+    var select = document.createElement('select');
+    select.className = 'code-lang';
+    select.setAttribute('aria-label', '代码块语言');
+    select.setAttribute('title', '代码块语言');
+    var savedLang = '';
+    try { savedLang = localStorage.getItem(CODE_LANG_KEY) || ''; } catch (e) {}
+    CODE_LANGS.forEach(function (lang) {
+      var opt = document.createElement('option');
+      opt.value = lang;
+      opt.textContent = lang;
+      if (savedLang && savedLang === lang) opt.selected = true;
+      select.appendChild(opt);
+    });
+    on(select, 'change', function () {
+      try { localStorage.setItem(CODE_LANG_KEY, select.value); } catch (e) {}
+    });
+    gInsert.appendChild(select);
+
+    /* 链接弹出表单 */
+    var linkMenu = createToolbarPopover('链接', '插入链接（Ctrl+K）', 'menu-link');
+    var linkForm = document.createElement('form');
+    linkForm.className = 'pop-form';
+    var linkTextInput = document.createElement('input');
+    linkTextInput.type = 'text';
+    linkTextInput.placeholder = '链接文字';
+    linkTextInput.setAttribute('aria-label', '链接文字');
+    var linkUrlInput = document.createElement('input');
+    linkUrlInput.type = 'text';
+    linkUrlInput.placeholder = 'https://… 或 /posts/…';
+    linkUrlInput.setAttribute('aria-label', '链接地址');
+    var linkTitleInput = document.createElement('input');
+    linkTitleInput.type = 'text';
+    linkTitleInput.placeholder = '悬停提示（可选）';
+    linkTitleInput.setAttribute('aria-label', '悬停提示');
+    var linkSubmit = document.createElement('button');
+    linkSubmit.type = 'submit';
+    linkSubmit.className = 'btn btn-primary btn-small';
+    linkSubmit.textContent = '插入链接';
+    linkForm.appendChild(linkTextInput);
+    linkForm.appendChild(linkUrlInput);
+    linkForm.appendChild(linkTitleInput);
+    linkForm.appendChild(linkSubmit);
+    on(linkForm, 'submit', function (e) {
+      e.preventDefault();
+      closeToolbarMenu();
+      insertLink(ta, linkTextInput.value, linkUrlInput.value, linkTitleInput.value);
+    });
+    linkMenu.panel.appendChild(linkForm);
+    on(linkMenu.btn, 'click', function (e) {
+      e.stopPropagation();
+      toggleToolbarPopover(linkMenu, function () {
+        var sel = ta.value.slice(ta.selectionStart, ta.selectionEnd).trim();
+        var looksUrl = /^(?:https?:\/\/|mailto:|\/|#)/i.test(sel);
+        linkTextInput.value = looksUrl ? '' : sel;
+        linkUrlInput.value = looksUrl ? sel : 'https://';
+        linkTitleInput.value = '';
+        window.setTimeout(function () {
+          var target = looksUrl ? linkTextInput : linkUrlInput;
+          target.focus();
+          target.select();
+        }, 10);
+      });
+    });
+    gInsert.appendChild(linkMenu.wrap);
+
+    /* 表格行列选择器（6×6 网格 + 对齐方式） */
+    var tableMenu = createToolbarPopover('表格 ▾', '插入自定义表格', 'menu-table');
+    var tableAlign = '';
+    var tableLabel = document.createElement('div');
+    tableLabel.className = 'table-pick-label';
+    tableLabel.textContent = '3 列 × 2 行';
+    var tableGrid = document.createElement('div');
+    tableGrid.className = 'table-pick-grid';
+    var cells = [];
+    for (var r = 1; r <= 6; r++) {
+      for (var c = 1; c <= 6; c++) {
+        (function (rr, cc) {
+          var cell = document.createElement('button');
+          cell.type = 'button';
+          cell.className = 'table-pick-cell';
+          cell.setAttribute('aria-label', cc + ' 列 × ' + rr + ' 行');
+          cell.setAttribute('data-r', String(rr));
+          cell.setAttribute('data-c', String(cc));
+          on(cell, 'mouseenter', function () { highlightGrid(rr, cc); });
+          on(cell, 'focus', function () { highlightGrid(rr, cc); });
+          on(cell, 'click', function () {
+            closeToolbarMenu();
+            insertTable(ta, cc, rr, tableAlign);
+          });
+          cells.push(cell);
+          tableGrid.appendChild(cell);
+        })(r, c);
+      }
+    }
+    function highlightGrid(rr, cc) {
+      tableLabel.textContent = cc + ' 列 × ' + rr + ' 行';
+      cells.forEach(function (el) {
+        var er = Number(el.getAttribute('data-r'));
+        var ec = Number(el.getAttribute('data-c'));
+        el.classList.toggle('is-on', er <= rr && ec <= cc);
+      });
+    }
+    highlightGrid(2, 3);
+    var alignRow = document.createElement('div');
+    alignRow.className = 'table-align-row';
+    [
+      { val: '', text: '默认' },
+      { val: 'left', text: '左' },
+      { val: 'center', text: '中' },
+      { val: 'right', text: '右' }
+    ].forEach(function (a, idx) {
+      var ab = document.createElement('button');
+      ab.type = 'button';
+      ab.className = 'tool-btn' + (idx === 0 ? ' is-active' : '');
+      ab.textContent = a.text;
+      on(ab, 'click', function () {
+        tableAlign = a.val;
+        $$('button', alignRow).forEach(function (b) { b.classList.toggle('is-active', b === ab); });
+      });
+      alignRow.appendChild(ab);
+    });
+    tableMenu.panel.appendChild(tableLabel);
+    tableMenu.panel.appendChild(tableGrid);
+    tableMenu.panel.appendChild(alignRow);
+    on(tableMenu.btn, 'click', function (e) {
+      e.stopPropagation();
+      toggleToolbarPopover(tableMenu, function () { highlightGrid(2, 3); });
+    });
+    gInsert.appendChild(tableMenu.wrap);
+
+    gInsert.appendChild(makeToolBtn({ text: '分割线', title: '插入分割线 ---', cmd: 'hr' }));
+    gInsert.appendChild(makeToolBtn({ text: '脚注', title: '插入脚注并自动补文末定义', cmd: 'footnote' }));
+
+    /* 5. 效率：大纲 + 查找替换 + 撤销/重做 */
+    var gUtil = makeGroup();
+    var outlineMenu = createToolbarPopover('大纲 ▾', '标题大纲快速跳转', 'menu-outline');
+    on(outlineMenu.btn, 'click', function (e) {
+      e.stopPropagation();
+      toggleToolbarPopover(outlineMenu, function (panel) {
+        panel.textContent = '';
+        var list = extractHeadings(ta.value);
+        if (!list.length) {
+          var empty = document.createElement('p');
+          empty.className = 'pop-empty';
+          empty.textContent = '暂无标题（使用 # 创建）';
+          panel.appendChild(empty);
+          return;
+        }
+        list.forEach(function (h) {
+          var item = document.createElement('button');
+          item.type = 'button';
+          item.className = 'pop-item pop-outline-l' + h.level;
+          var label = document.createElement('span');
+          label.className = 'pop-item-main';
+          label.textContent = h.text;
+          var tag = document.createElement('span');
+          tag.className = 'pop-item-kbd';
+          tag.textContent = 'H' + h.level;
+          item.appendChild(label);
+          item.appendChild(tag);
+          on(item, 'click', function () {
+            closeToolbarMenu();
+            ta.focus();
+            ta.setSelectionRange(h.offset, h.offset + h.length);
+            scrollTextareaToOffset(ta, h.offset);
+          });
+          panel.appendChild(item);
+        });
+      });
+    });
+    gUtil.appendChild(outlineMenu.wrap);
+
+    if (findBar) {
+      var findBtn = makeToolBtn({ text: '查找', title: '查找与替换（Ctrl+F / Ctrl+H）' });
+      on(findBtn, 'click', function () {
+        closeToolbarMenu();
+        if (findBar.isOpen()) findBar.close();
+        else findBar.open(false);
+      });
+      gUtil.appendChild(findBtn);
+    }
+
+    gUtil.appendChild(makeToolBtn({ text: '↶', title: '撤销（Ctrl+Z）', cmd: 'undo' }));
+    gUtil.appendChild(makeToolBtn({ text: '↷', title: '重做（Ctrl+Y）', cmd: 'redo' }));
 
     container.addEventListener('click', function (event) {
       var btn = event.target.closest ? event.target.closest('[data-cmd]') : null;
       if (!btn) return;
       event.preventDefault();
+      closeToolbarMenu();
       runFormatCommand(ta, btn.getAttribute('data-cmd'), container);
     });
+
+    /* 光标联动：实时同步当前标题级别与块级激活态 */
+    var cmdButtons = {};
+    $$('[data-cmd]', container).forEach(function (b) { cmdButtons[b.getAttribute('data-cmd')] = b; });
+
+    function syncState() {
+      var value = ta.value || '';
+      var pos = ta.selectionStart == null ? 0 : ta.selectionStart;
+      var lineStart = value.lastIndexOf('\n', pos - 1) + 1;
+      var lineEnd = value.indexOf('\n', pos);
+      if (lineEnd === -1) lineEnd = value.length;
+      var line = value.slice(lineStart, lineEnd);
+
+      var hm = /^(#{1,6})[ \t]+/.exec(line);
+      var hLevel = hm ? hm[1].length : 0;
+      headingMenu.btn.textContent = (hLevel ? ('H' + hLevel) : '正文') + ' ▾';
+      headingMenu.btn.classList.toggle('is-active', hLevel > 0);
+      $$('[data-h-level]', headingMenu.panel).forEach(function (opt) {
+        opt.classList.toggle('is-active', Number(opt.getAttribute('data-h-level')) === hLevel);
+      });
+
+      if (cmdButtons.quote) cmdButtons.quote.classList.toggle('is-active', /^>[ \t]?/.test(line));
+      if (cmdButtons.ul) cmdButtons.ul.classList.toggle('is-active', /^[-*+][ \t]+(?!\[[ xX]\])/.test(line));
+      if (cmdButtons.ol) cmdButtons.ol.classList.toggle('is-active', /^\d+[.)][ \t]+/.test(line));
+      if (cmdButtons.task) cmdButtons.task.classList.toggle('is-active', /^[-*+][ \t]+\[[ xX]\][ \t]+/.test(line));
+    }
+
+    return { syncState: syncState };
   }
 
   function handleTab(ta, shift) {
@@ -3458,13 +4236,38 @@
       if (statEls.cursor) statEls.cursor.textContent = '行 ' + line + ':' + col;
     }
 
-    buildFormatToolbar(options.toolbar, ta);
+    var findBar = buildFindReplaceBar(options.toolbar ? options.toolbar.parentNode : null, ta);
+    var toolbarApi = buildFormatToolbar(options.toolbar, ta, findBar);
 
-    on(ta, 'input', updateStats);
-    on(ta, 'keyup', updateStats);
-    on(ta, 'click', updateStats);
-    on(ta, 'select', updateStats);
-    on(ta, 'focus', updateStats);
+    function syncAll() {
+      updateStats();
+      toolbarApi.syncState();
+    }
+
+    on(ta, 'input', syncAll);
+    on(ta, 'keyup', syncAll);
+    on(ta, 'click', syncAll);
+    on(ta, 'select', syncAll);
+    on(ta, 'focus', syncAll);
+
+    // 选中文本后粘贴 URL，自动变成 [选中文本](URL)
+    on(ta, 'paste', function (event) {
+      if (event.defaultPrevented) return;
+      if (ta.selectionEnd <= ta.selectionStart) return;
+      var cb = event.clipboardData;
+      if (!cb) return;
+      if (cb.items) {
+        for (var i = 0; i < cb.items.length; i++) {
+          if (cb.items[i].kind === 'file') return;
+        }
+      }
+      var pasted = (cb.getData('text/plain') || '').trim();
+      if (!/^https?:\/\/\S+$/i.test(pasted)) return;
+      var sel = ta.value.slice(ta.selectionStart, ta.selectionEnd);
+      if (sel.indexOf('\n') !== -1 || /^https?:\/\//i.test(sel.trim())) return;
+      event.preventDefault();
+      insertLink(ta, sel, pasted, '');
+    });
 
     on(ta, 'keydown', function (event) {
       if (event.isComposing || event.keyCode === 229) return;
@@ -3473,15 +4276,37 @@
 
       if (ctrl && !event.altKey) {
         var lower = key.toLowerCase();
-        if (lower === 'b') { event.preventDefault(); wrapSelection(ta, '**', '**', '', true); return; }
-        if (lower === 'i') { event.preventDefault(); wrapSelection(ta, '*', '*', '', true); return; }
-        if (lower === 'e') { event.preventDefault(); wrapSelection(ta, '`', '`', '', true); return; }
-        if (lower === 'k') { event.preventDefault(); insertLink(ta); return; }
+        if (!event.shiftKey && /^[0-6]$/.test(key)) {
+          event.preventDefault();
+          applyHeading(ta, Number(key));
+          return;
+        }
+        if (!event.shiftKey && lower === 'b') { event.preventDefault(); wrapSelection(ta, '**', '**', '', true); return; }
+        if (!event.shiftKey && lower === 'i') { event.preventDefault(); wrapSelection(ta, '*', '*', '', true); return; }
+        if (!event.shiftKey && lower === 'e') { event.preventDefault(); wrapSelection(ta, '`', '`', '', true); return; }
+        if (!event.shiftKey && lower === 'k') { event.preventDefault(); insertLink(ta); return; }
+        if (!event.shiftKey && (lower === 'f' || lower === 'h') && findBar) {
+          event.preventDefault();
+          findBar.open(lower === 'h');
+          return;
+        }
+        if (event.shiftKey && lower === 'x') { event.preventDefault(); wrapSelection(ta, '~~', '~~', '', true); return; }
+        if (event.shiftKey && lower === 'c') { event.preventDefault(); runFormatCommand(ta, 'codeblock', options.toolbar); return; }
+        if (event.shiftKey && lower === 'q') { event.preventDefault(); runFormatCommand(ta, 'quote', options.toolbar); return; }
+        if (event.shiftKey && (key === '7' || key === '&')) { event.preventDefault(); applyOrderedList(ta); return; }
+        if (event.shiftKey && (key === '8' || key === '*')) { event.preventDefault(); runFormatCommand(ta, 'ul', options.toolbar); return; }
+        if (event.shiftKey && (key === '9' || key === '(')) { event.preventDefault(); applyTaskList(ta); return; }
       }
 
       if (key === 'Tab') {
         event.preventDefault();
         handleTab(ta, event.shiftKey);
+        return;
+      }
+
+      if (key === 'Enter' && event.shiftKey && !event.altKey && !ctrl) {
+        event.preventDefault();
+        insertHardBreak(ta);
         return;
       }
 
@@ -3516,11 +4341,12 @@
       }, { passive: true });
     }
 
-    updateStats();
+    syncAll();
 
     return {
       setSaveState: setSaveState,
-      refresh: updateStats
+      refresh: syncAll,
+      closeFind: function () { return findBar ? findBar.close() : false; }
     };
   }
 
@@ -3679,10 +4505,27 @@
 
     syncResponsivePane();
 
+    document.addEventListener('click', function (event) {
+      if (!openToolbarMenu) return;
+      if (openToolbarMenu.wrap && openToolbarMenu.wrap.contains(event.target)) return;
+      closeToolbarMenu();
+    });
+    window.addEventListener('resize', closeToolbarMenu);
+
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape') {
         // 弹窗自己处理 Esc，别在关闭弹窗的同时退出专注/侧栏
         if (state.modal) return;
+        if (openToolbarMenu) {
+          event.preventDefault();
+          closeToolbarMenu();
+          return;
+        }
+        var activeEd = state.view === 'about' ? state.editors.about : state.editors.post;
+        if (activeEd && activeEd.closeFind && activeEd.closeFind()) {
+          event.preventDefault();
+          return;
+        }
         if (document.body.classList.contains('focus-mode')) {
           setFocusMode(false);
           return;
