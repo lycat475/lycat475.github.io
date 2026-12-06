@@ -1,16 +1,19 @@
 {{ define "main" }}
+{{ $paginator := .Paginate .Pages }}
+{{ if and (eq .Section "posts") (eq $paginator.PageNumber 1) }}
+  {{ partial "heatmap.html" . }}
+{{ else }}
 <header class="page-head">
   <h1>{{ .Title }}</h1>
   {{ with .Content }}<div class="lede">{{ . }}</div>{{ end }}
 </header>
-
-{{ $paginator := .Paginate .Pages }}
+{{ end }}
 {{ range $paginator.Pages.GroupByDate "2006" }}
 <section class="year">
   <h2 class="year-label">{{ .Key }}</h2>
   <ul class="archive">
     {{ range .Pages }}
-      <li class="archive-row">
+      <li class="archive-row" data-date="{{ .Date.Format "2006-01-02" }}">
         <time datetime="{{ .Date.Format "2006-01-02" }}">{{ .Date.Format "01.02" }}</time>
         <div>
           <a class="archive-title" href="{{ .RelPermalink }}">{{ .Title }}</a>

@@ -1,0 +1,204 @@
+{{- /* 归档页活动热力图：内嵌于 .page-head，从建站日起算（上限近半年 26 周），汇总 posts 与 data/now.toml，零 JS 可读 */ -}}
+{{- $today := time.AsTime (now.Format "2006-01-02") -}}
+{{- $endKey := $today.Format "2006-01-02" -}}
+{{- $monOffset := mod (add (int $today.Weekday) 6) 7 -}}
+{{- $maxWeeks := 26 -}}
+{{- $capDays := add (mul (sub $maxWeeks 1) 7) (add $monOffset 1) -}}
+{{- $capStart := $today.AddDate 0 0 (sub 1 $capDays) -}}
+{{- $capKey := $capStart.Format "2006-01-02" -}}
+
+{{- $postsMap := newScratch -}}
+{{- $nowMap := newScratch -}}
+{{- $earliestKey := $endKey -}}
+
+{{- range where site.RegularPages "Section" "posts" -}}
+  {{- $k := .Date.Format "2006-01-02" -}}
+  {{- if le $k $endKey -}}
+    {{- if lt $k $earliestKey -}}{{- $earliestKey = $k -}}{{- end -}}
+    {{- $plain := replaceRE "\\s+" "" .Plain -}}
+    {{- $entry := dict "title" .Title "url" .RelPermalink "chars" (strings.RuneCount $plain) -}}
+    {{- $cur := $postsMap.Get $k | default slice -}}
+    {{- $postsMap.Set $k ($cur | append $entry) -}}
+  {{- end -}}
+{{- end -}}
+
+{{- with hugo.Data.now -}}
+  {{- with .items -}}
+    {{- range . -}}
+      {{- $raw := strings.TrimSpace (printf "%v" (.date | default "")) -}}
+      {{- $matches := findRESubmatch `^(\d{4})[-./](\d{1,2})[-./](\d{1,2})` $raw -}}
+      {{- if $matches -}}
+        {{- $m := index $matches 0 -}}
+        {{- $moNum := int (or (strings.TrimLeft "0" (index $m 2)) "0") -}}
+        {{- $daNum := int (or (strings.TrimLeft "0" (index $m 3)) "0") -}}
+        {{- if and (ge $moNum 1) (le $moNum 12) (ge $daNum 1) (le $daNum 31) -}}
+          {{- $k := printf "%s-%02d-%02d" (index $m 1) $moNum $daNum -}}
+          {{- if le $k $endKey -}}
+            {{- if lt $k $earliestKey -}}{{- $earliestKey = $k -}}{{- end -}}
+            {{- $txt := strings.TrimSpace (printf "%v" (.text | default "")) -}}
+            {{- $cur := $nowMap.Get $k | default slice -}}
+            {{- $nowMap.Set $k ($cur | append $txt) -}}
+          {{- end -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+
+{{- with site.Params.siteSince -}}
+  {{- $sm := findRESubmatch `^(\d{4})[-./](\d{1,2})[-./](\d{1,2})` (strings.TrimSpace (printf "%v" .)) -}}
+  {{- if $sm -}}
+    {{- $m := index $sm 0 -}}
+    {{- $moNum := int (or (strings.TrimLeft "0" (index $m 2)) "0") -}}
+    {{- $daNum := int (or (strings.TrimLeft "0" (index $m 3)) "0") -}}
+    {{- if and (ge $moNum 1) (le $moNum 12) (ge $daNum 1) (le $daNum 31) -}}
+      {{- $sk := printf "%s-%02d-%02d" (index $m 1) $moNum $daNum -}}
+      {{- if le $sk $endKey -}}{{- $earliestKey = $sk -}}{{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+
+{{- $origin := time.AsTime $earliestKey -}}
+{{- $capped := lt $earliestKey $capKey -}}
+{{- $start := $capStart -}}
+{{- $originDate := $capStart -}}
+{{- $rangeLabel := printf "%s — %s" ($capStart.Format "2006.01") ($today.Format "2006.01") -}}
+{{- if not $capped -}}
+  {{- $originMonOffset := mod (add (int $origin.Weekday) 6) 7 -}}
+  {{- $start = $origin.AddDate 0 0 (sub 0 $originMonOffset) -}}
+  {{- $originDate = $origin -}}
+  {{- $rangeLabel = printf "%s — %s" ($origin.Format "2006.01.02") ($today.Format "2006.01.02") -}}
+{{- end -}}
+
+{{- $totalDays := add (int (math.Round (div ($today.Sub $start).Hours 24.0))) 1 -}}
+{{- $weeks := div (add $totalDays 6) 7 -}}
+{{- $lastW := sub $weeks 1 -}}
+{{- $originKey := $originDate.Format "2006-01-02" -}}
+
+{{- $inPosts := 0 -}}
+{{- $inNows := 0 -}}
+{{- range $i := seq 0 (sub $totalDays 1) -}}
+  {{- $d := $start.AddDate 0 0 $i -}}
+  {{- $k := $d.Format "2006-01-02" -}}
+  {{- if ge $k $originKey -}}
+    {{- with $postsMap.Get $k -}}{{- $inPosts = add $inPosts (len .) -}}{{- end -}}
+    {{- with $nowMap.Get $k -}}{{- $inNows = add $inNows (len .) -}}{{- end -}}
+  {{- end -}}
+{{- end -}}
+
+<header class="page-head page-head-hm heatmap">
+  <div class="page-head-main">
+    <h1>{{ .Title }}</h1>
+    {{ with .Content }}<div class="lede">{{ . }}</div>{{ end }}
+    <div class="hm-caption">
+      <p class="hm-meta">{{ $inPosts }} 篇文章 · {{ $inNows }} 条动态</p>
+      <p class="hm-readout" data-default="{{ $rangeLabel }}" aria-live="polite">{{ $rangeLabel }}</p>
+    </div>
+  </div>
+  <div class="hm-panel" role="region" aria-label="发文与动态热力图">
+    <div class="hm-scroll" data-hm-scroll>
+      <div class="hm-board">
+        <div class="hm-months" aria-hidden="true">
+          {{- $prevMonth := 0 -}}
+          {{- range $w := seq 0 $lastW -}}
+            {{- $wMon := $start.AddDate 0 0 (mul $w 7) -}}
+            {{- $mo := int $wMon.Month -}}
+            {{- $show := false -}}
+            {{- if eq $w 0 -}}
+              {{- if or (le $wMon.Day 14) (eq $weeks 1) -}}{{- $show = true -}}{{- end -}}
+            {{- else if ne $mo $prevMonth -}}
+              {{- $show = true -}}
+            {{- else if and (eq $w $lastW) (ne (int $today.Month) $prevMonth) -}}
+              {{- $mo = int $today.Month -}}
+              {{- $show = true -}}
+            {{- end -}}
+            {{- $prevMonth = $mo -}}
+            <span class="hm-month{{ if and $show (ge $w (sub $lastW 1)) (gt $weeks 2) }} is-end{{ end }}">{{ if $show }}{{ $mo }}月{{ end }}</span>
+          {{- end -}}
+        </div>
+        <div class="hm-body">
+          <div class="hm-days" aria-hidden="true">
+            <span>一</span>
+            <span></span>
+            <span>三</span>
+            <span></span>
+            <span>五</span>
+            <span></span>
+            <span></span>
+          </div>
+          <div class="hm-grid">
+            {{- range $i := seq 0 (sub $totalDays 1) -}}
+              {{- $d := $start.AddDate 0 0 $i -}}
+              {{- if $d.Before $originDate -}}
+                <span class="hm-pad" aria-hidden="true"></span>
+              {{- else -}}
+                {{- $k := $d.Format "2006-01-02" -}}
+                {{- $disp := $d.Format "2006.01.02" -}}
+                {{- $dayPosts := $postsMap.Get $k -}}
+                {{- $dayNows := $nowMap.Get $k -}}
+                {{- $pCount := 0 -}}
+                {{- $pChars := 0 -}}
+                {{- $pTitles := slice -}}
+                {{- with $dayPosts -}}
+                  {{- $pCount = len . -}}
+                  {{- range . -}}
+                    {{- $pChars = add $pChars .chars -}}
+                    {{- $pTitles = $pTitles | append .title -}}
+                  {{- end -}}
+                {{- end -}}
+                {{- $nCount := 0 -}}
+                {{- $nFirst := "" -}}
+                {{- with $dayNows -}}
+                  {{- $nCount = len . -}}
+                  {{- $nFirst = index . 0 -}}
+                {{- end -}}
+                {{- $level := 0 -}}
+                {{- if or (ge $pCount 2) (ge $pChars 5000) -}}
+                  {{- $level = 4 -}}
+                {{- else if and (eq $pCount 1) (or (ge $pChars 800) (ge $nCount 1)) -}}
+                  {{- $level = 3 -}}
+                {{- else if or (eq $pCount 1) (ge $nCount 2) -}}
+                  {{- $level = 2 -}}
+                {{- else if eq $nCount 1 -}}
+                  {{- $level = 1 -}}
+                {{- end -}}
+                {{- $parts := slice $disp -}}
+                {{- if gt $pCount 0 -}}
+                  {{- $parts = $parts | append (printf "%d 篇文章" $pCount) -}}
+                {{- end -}}
+                {{- if gt $nCount 0 -}}
+                  {{- $parts = $parts | append (printf "%d 条动态" $nCount) -}}
+                {{- end -}}
+                {{- if gt $pCount 0 -}}
+                  {{- $parts = $parts | append (delimit $pTitles " / " | truncate 48) -}}
+                {{- else if and (gt $nCount 0) $nFirst -}}
+                  {{- $parts = $parts | append ($nFirst | truncate 36) -}}
+                {{- else if and (eq $pCount 0) (eq $nCount 0) -}}
+                  {{- $parts = $parts | append "无记录" -}}
+                {{- end -}}
+                {{- $tip := delimit $parts " · " -}}
+                {{- if gt $pCount 0 -}}
+                  {{- $firstPost := index $dayPosts 0 -}}
+                  <a class="hm-cell" href="{{ $firstPost.url }}" data-level="{{ $level }}" data-date="{{ $k }}" title="{{ $tip }}" aria-label="{{ $tip }}"></a>
+                {{- else if gt $nCount 0 -}}
+                  <button type="button" class="hm-cell" data-level="{{ $level }}" title="{{ $tip }}" aria-label="{{ $tip }}"></button>
+                {{- else -}}
+                  <span class="hm-cell" title="{{ $tip }}" aria-hidden="true"></span>
+                {{- end -}}
+              {{- end -}}
+            {{- end -}}
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="hm-legend" aria-hidden="true">
+      <span>少</span>
+      <i data-level="0"></i>
+      <i data-level="1"></i>
+      <i data-level="2"></i>
+      <i data-level="3"></i>
+      <i data-level="4"></i>
+      <span>多</span>
+    </div>
+  </div>
+</header>

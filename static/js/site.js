@@ -2350,12 +2350,88 @@
     scrollBottom();
   }
 
+  /* ---------- 归档页热力图：窄屏默认滚到最新月 + 悬停/聚焦联动状态栏与归档行 ---------- */
+  function initHeatmap() {
+    var box = document.querySelector('.heatmap');
+    if (!box || box.dataset.hmInit === '1') return;
+    box.dataset.hmInit = '1';
+
+    var scrollEl = box.querySelector('[data-hm-scroll]');
+    if (scrollEl && scrollEl.scrollWidth > scrollEl.clientWidth) {
+      scrollEl.scrollLeft = scrollEl.scrollWidth;
+    }
+
+    var grid = box.querySelector('.hm-grid');
+    var readout = box.querySelector('.hm-readout');
+    if (!grid || !readout) return;
+
+    var defaultText = readout.getAttribute('data-default') || readout.textContent || '';
+    var pinned = null;
+    var matchedRows = [];
+
+    function highlightDate(dateStr) {
+      for (var i = 0; i < matchedRows.length; i++) {
+        matchedRows[i].classList.remove('is-hm-match');
+      }
+      matchedRows = [];
+      if (!dateStr) return;
+      var rows = document.querySelectorAll('.archive-row[data-date]');
+      for (var j = 0; j < rows.length; j++) {
+        if (rows[j].getAttribute('data-date') === dateStr) {
+          rows[j].classList.add('is-hm-match');
+          matchedRows.push(rows[j]);
+        }
+      }
+    }
+
+    function showCell(cell) {
+      if (!cell) {
+        readout.textContent = defaultText;
+        readout.classList.remove('is-live');
+        highlightDate('');
+        return;
+      }
+      readout.textContent = cell.getAttribute('title') || defaultText;
+      readout.classList.add('is-live');
+      highlightDate(cell.tagName === 'A' ? (cell.getAttribute('data-date') || '') : '');
+    }
+
+    grid.addEventListener('mouseover', function (e) {
+      var cell = e.target && e.target.closest ? e.target.closest('.hm-cell') : null;
+      if (cell) showCell(cell);
+    });
+    grid.addEventListener('mouseleave', function () {
+      showCell(pinned);
+    });
+    grid.addEventListener('focusin', function (e) {
+      var cell = e.target && e.target.closest ? e.target.closest('.hm-cell') : null;
+      if (cell) showCell(cell);
+    });
+    grid.addEventListener('focusout', function (e) {
+      if (!grid.contains(e.relatedTarget)) showCell(pinned);
+    });
+    grid.addEventListener('click', function (e) {
+      var cell = e.target && e.target.closest ? e.target.closest('.hm-cell') : null;
+      if (!cell || cell.tagName === 'A') return;
+      if (pinned === cell) {
+        pinned.classList.remove('is-active');
+        pinned = null;
+      } else {
+        if (pinned) pinned.classList.remove('is-active');
+        pinned = cell;
+        pinned.classList.add('is-active');
+      }
+      showCell(pinned);
+    });
+  }
+
   function enhance() {
     syncThemeButton();
     syncPaletteButtons();
     syncThemeColor();
     syncBodyClass();
     initTerminal();
+    initHeatmap();
     addCopyButtons();
     initLightbox();
     initToc();
