@@ -3268,12 +3268,13 @@
   }
 
   function selectedLineBounds(value, start, end) {
-    var from = value.lastIndexOf('\n', start - 1) + 1;
+    var from = start > 0 ? value.lastIndexOf('\n', start - 1) + 1 : 0;
     var probe = end;
     // 选区正好停在下一行行首时，不要把下一行算进来
     if (end > start && value.charAt(end - 1) === '\n') probe = end - 1;
     var to = value.indexOf('\n', probe);
     if (to === -1) to = value.length;
+    if (to < from) to = from;
     return { from: from, to: to };
   }
 
@@ -3311,13 +3312,18 @@
     replaceRange(ta, bounds.from, bounds.to, out, mapped.start, mapped.end);
   }
 
-  // 优先 execCommand('insertText')：浏览器会把它并进原生撤销栈（Ctrl+Z）。
+  // 优先 execCommand('insertText'/'delete')：浏览器会把它并进原生撤销栈（Ctrl+Z）。
   function replaceRange(ta, start, end, text, selectStart, selectEnd) {
     if (!ta || ta.disabled) return;
     ta.focus();
     ta.setSelectionRange(start, end);
     var ok = false;
-    try { ok = document.execCommand('insertText', false, text); } catch (err) { ok = false; }
+    try {
+      if (text === '' && end > start) ok = document.execCommand('delete', false);
+      else ok = document.execCommand('insertText', false, text);
+    } catch (err) {
+      ok = false;
+    }
     if (!ok) {
       if (typeof ta.setRangeText === 'function') {
         ta.setRangeText(text, start, end, 'end');
@@ -3369,10 +3375,20 @@
     replaceRange(ta, start, end, open + ph + close, start + open.length, start + open.length + ph.length);
   }
 
+  var BLOCK_PREFIX_STRIP_RE = /^(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+(?:\[[ xX]\][ \t]+)?|\d+[.)][ \t]+)/;
+
+  function splitLineIndent(line) {
+    var m = /^([ \t]*)([\s\S]*)$/.exec(line);
+    return { indent: m ? m[1] : '', body: m ? m[2] : line };
+  }
+
   function applyHeading(ta, level) {
     if (!level) {
       transformSelectedLines(ta, function (lines) {
-        return lines.map(function (line) { return line.replace(/^#{1,6}[ \t]+/, ''); });
+        return lines.map(function (line) {
+          var p = splitLineIndent(line);
+          return p.indent + p.body.replace(/^#{1,6}[ \t]+/, '');
+        });
       });
       return;
     }
@@ -3383,40 +3399,64 @@
     transformSelectedLines(ta, function (lines) {
       var nonEmpty = lines.filter(function (line) { return line.trim(); });
       var targetLines = nonEmpty.length > 0 ? nonEmpty : lines;
-      var all = targetLines.length > 0 && targetLines.every(function (line) { return exactRe.test(line); });
+      var all = targetLines.length > 0 && targetLines.every(function (line) {
+        return exactRe.test(splitLineIndent(line).body);
+      });
       return lines.map(function (line) {
         if (nonEmpty.length > 0 && !line.trim()) return line;
-        if (all) return line.replace(exactRe, '');
-        return prefix + line.replace(/^#{1,6}[ \t]+/, '');
+        var body = splitLineIndent(line).body;
+        if (all) return body.replace(exactRe, '');
+        return prefix + body.replace(BLOCK_PREFIX_STRIP_RE, '');
       });
     });
   }
 
-  function applyLinePrefix(ta, prefix, testRe, stripRe) {
+  function applyLinePrefix(ta, prefix, testRe) {
     transformSelectedLines(ta, function (lines) {
       var nonEmpty = lines.filter(function (line) { return line.trim(); });
       var targetLines = nonEmpty.length > 0 ? nonEmpty : lines;
-      var all = targetLines.length > 0 && targetLines.every(function (line) { return testRe.test(line); });
+      var all = targetLines.length > 0 && targetLines.every(function (line) {
+        return testRe.test(splitLineIndent(line).body);
+      });
       return lines.map(function (line) {
         if (nonEmpty.length > 0 && !line.trim()) return line;
-        if (all) return line.replace(testRe, '');
-        return prefix + line.replace(stripRe, '');
+        var p = splitLineIndent(line);
+        if (all) return p.indent + p.body.replace(testRe, '');
+        return p.indent + prefix + p.body.replace(BLOCK_PREFIX_STRIP_RE, '');
       });
     });
   }
 
   function applyOrderedList(ta) {
     var testRe = /^\d+[.)][ \t]+/;
-    var stripRe = /^(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|>\s?)/;
+    // 如果当前行紧接在同缩进的有序列表项下方，自动接续编号（如 1. xxx 下方直接给 2. ）
+    var startNum = 1;
+    var val = ta.value;
+    var bounds = selectedLineBounds(val, ta.selectionStart, ta.selectionEnd);
+    if (bounds.from > 0) {
+      var prevEnd = bounds.from - 1;
+      var prevStart = prevEnd > 0 ? val.lastIndexOf('\n', prevEnd - 1) + 1 : 0;
+      var prevLine = val.slice(prevStart, prevEnd);
+      var curLine = val.slice(bounds.from, bounds.to);
+      var prevP = splitLineIndent(prevLine);
+      var curP = splitLineIndent(curLine);
+      var pm = /^(\d+)[.)][ \t]+/.exec(prevP.body);
+      if (pm && prevP.indent === curP.indent && !testRe.test(curP.body)) {
+        startNum = parseInt(pm[1], 10) + 1;
+      }
+    }
     transformSelectedLines(ta, function (lines) {
       var nonEmpty = lines.filter(function (line) { return line.trim(); });
       var targetLines = nonEmpty.length > 0 ? nonEmpty : lines;
-      var all = targetLines.length > 0 && targetLines.every(function (line) { return testRe.test(line); });
-      var num = 1;
+      var all = targetLines.length > 0 && targetLines.every(function (line) {
+        return testRe.test(splitLineIndent(line).body);
+      });
+      var num = startNum;
       return lines.map(function (line) {
         if (nonEmpty.length > 0 && !line.trim()) return line;
-        if (all) return line.replace(testRe, '');
-        return (num++) + '. ' + line.replace(stripRe, '');
+        var p = splitLineIndent(line);
+        if (all) return p.indent + p.body.replace(testRe, '');
+        return p.indent + (num++) + '. ' + p.body.replace(BLOCK_PREFIX_STRIP_RE, '');
       });
     });
   }
@@ -3424,17 +3464,21 @@
   function applyTaskList(ta) {
     var uncheckedRe = /^[-*+][ \t]+\[ \][ \t]+/;
     var checkedRe = /^[-*+][ \t]+\[[xX]\][ \t]+/;
-    var stripRe = /^(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|>\s?)/;
     transformSelectedLines(ta, function (lines) {
       var nonEmpty = lines.filter(function (line) { return line.trim(); });
       var targetLines = nonEmpty.length > 0 ? nonEmpty : lines;
-      var allUnchecked = targetLines.length > 0 && targetLines.every(function (line) { return uncheckedRe.test(line); });
-      var allChecked = targetLines.length > 0 && targetLines.every(function (line) { return checkedRe.test(line); });
+      var allUnchecked = targetLines.length > 0 && targetLines.every(function (line) {
+        return uncheckedRe.test(splitLineIndent(line).body);
+      });
+      var allChecked = targetLines.length > 0 && targetLines.every(function (line) {
+        return checkedRe.test(splitLineIndent(line).body);
+      });
       return lines.map(function (line) {
         if (nonEmpty.length > 0 && !line.trim()) return line;
-        if (allUnchecked) return line.replace(uncheckedRe, '- [x] ');
-        if (allChecked) return line.replace(checkedRe, '');
-        return '- [ ] ' + line.replace(stripRe, '');
+        var p = splitLineIndent(line);
+        if (allUnchecked) return p.indent + p.body.replace(uncheckedRe, '- [x] ');
+        if (allChecked) return p.indent + p.body.replace(checkedRe, '');
+        return p.indent + '- [ ] ' + p.body.replace(BLOCK_PREFIX_STRIP_RE, '');
       });
     });
   }
@@ -3480,9 +3524,21 @@
       }
       return;
     }
+    // 光标处于空的行内包裹符正中时（如 **|**），直接清掉空包裹
+    var wraps = ['***', '___', '**', '__', '~~', '*', '`'];
+    for (var w = 0; w < wraps.length; w++) {
+      var mk = wraps[w];
+      if (start >= mk.length &&
+          value.slice(start - mk.length, start) === mk &&
+          value.slice(end, end + mk.length) === mk) {
+        replaceRange(ta, start - mk.length, end + mk.length, '', start - mk.length, start - mk.length);
+        return;
+      }
+    }
     transformSelectedLines(ta, function (lines) {
       return lines.map(function (line) {
-        return line.replace(/^(#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+(?:\[[ xX]\][ \t]+)?|\d+[.)][ \t]+)/, '');
+        var p = splitLineIndent(line);
+        return p.indent + p.body.replace(BLOCK_PREFIX_STRIP_RE, '');
       });
     });
   }
@@ -3646,8 +3702,8 @@
     if (cmd === 'para') return insertParagraphBreak(ta);
     if (cmd === 'clear') return clearFormatting(ta);
     if (cmd === 'link') return insertLink(ta);
-    if (cmd === 'quote') return applyLinePrefix(ta, '> ', /^>[ \t]?/, /^(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|>\s?)/);
-    if (cmd === 'ul') return applyLinePrefix(ta, '- ', /^[-*+][ \t]+(?!\[[ xX]\])/, /^(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|>\s?)/);
+    if (cmd === 'quote') return applyLinePrefix(ta, '> ', /^>[ \t]?/);
+    if (cmd === 'ul') return applyLinePrefix(ta, '- ', /^[-*+][ \t]+(?!\[[ xX]\])/);
     if (cmd === 'ol') return applyOrderedList(ta);
     if (cmd === 'task') return applyTaskList(ta);
     if (cmd === 'indent') return handleTab(ta, false);
@@ -4228,6 +4284,11 @@
     gUtil.appendChild(makeToolBtn({ text: '↶', title: '撤销（Ctrl+Z）', cmd: 'undo' }));
     gUtil.appendChild(makeToolBtn({ text: '↷', title: '重做（Ctrl+Y）', cmd: 'redo' }));
 
+    container.addEventListener('mousedown', function (event) {
+      var btn = event.target.closest ? event.target.closest('[data-cmd]') : null;
+      if (btn) event.preventDefault();
+    });
+
     container.addEventListener('click', function (event) {
       var btn = event.target.closest ? event.target.closest('[data-cmd]') : null;
       if (!btn) return;
@@ -4243,10 +4304,10 @@
     function syncState() {
       var value = ta.value || '';
       var pos = ta.selectionStart == null ? 0 : ta.selectionStart;
-      var lineStart = value.lastIndexOf('\n', pos - 1) + 1;
+      var lineStart = pos > 0 ? value.lastIndexOf('\n', pos - 1) + 1 : 0;
       var lineEnd = value.indexOf('\n', pos);
       if (lineEnd === -1) lineEnd = value.length;
-      var line = value.slice(lineStart, lineEnd);
+      var line = splitLineIndent(value.slice(lineStart, lineEnd)).body;
 
       var hm = /^(#{1,6})[ \t]+/.exec(line);
       var hLevel = hm ? hm[1].length : 0;
