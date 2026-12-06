@@ -1,7 +1,7 @@
 ---
 title: "JNCTF2026 WP"
 description: "JNCTF2026 WP by lycat475"
-date: "2026-12-4 12:38:25+08:00"
+date: "2026-12-04 12:38:25+08:00"
 draft: false
 tags: []
 ---

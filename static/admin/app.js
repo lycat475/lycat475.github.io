@@ -1659,9 +1659,26 @@
     };
   }
 
+  function normalizePostDate(raw) {
+    var s = String(raw == null ? '' : raw).trim();
+    if (!s) return '';
+    // 自动补零单数字月/日/时分秒（如 2026-12-4 -> 2026-12-04），避免 Hugo 报 date 无法解析
+    return s.replace(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:([ T])(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?(.*))?$/, function (_, y, mo, d, sep, h, mi, sec, tail) {
+      var out = y + '-' + pad2(Number(mo)) + '-' + pad2(Number(d));
+      if (sep) {
+        out += sep + pad2(Number(h)) + ':' + pad2(Number(mi)) + ':' + pad2(sec != null ? Number(sec) : 0) + (tail || '');
+      }
+      return out;
+    });
+  }
+
   function savePost() {
     if (!state.current || state.saving) return Promise.resolve();
     var values = formValues();
+    if (values.date) {
+      values.date = normalizePostDate(values.date);
+      if (els.fieldDate) els.fieldDate.value = values.date;
+    }
 
     if (!values.title) {
       toast('请先填写文章标题。');
