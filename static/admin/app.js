@@ -136,7 +136,11 @@
     els.preview = $id('preview');
     els.postMeta = $id('post-meta');
     els.fieldTitle = $id('field-title');
+    els.metaDateWrap = $id('meta-date-wrap');
     els.fieldDate = $id('field-date');
+    els.datePickerBtn = $id('date-picker-btn');
+    els.dateNowBtn = $id('date-now-btn');
+    els.fieldDateHint = $id('field-date-hint');
     els.fieldDescription = $id('field-description');
     els.fieldTags = $id('field-tags');
     els.fieldDraft = $id('field-draft');
@@ -233,9 +237,501 @@
     return m ? m[0] : '';
   }
 
-  function nowE8() {
+  function nowE8Parts() {
     var shifted = new Date(Date.now() + 8 * 3600 * 1000);
-    return shifted.toISOString().slice(0, 19).replace('T', ' ') + '+08:00';
+    return {
+      year: shifted.getUTCFullYear(),
+      month: shifted.getUTCMonth() + 1,
+      day: shifted.getUTCDate(),
+      hour: shifted.getUTCHours(),
+      minute: shifted.getUTCMinutes(),
+      second: shifted.getUTCSeconds()
+    };
+  }
+
+  function nowE8() {
+    var p = nowE8Parts();
+    return p.year + '-' + pad2(p.month) + '-' + pad2(p.day) + ' ' +
+      pad2(p.hour) + ':' + pad2(p.minute) + ':' + pad2(p.second) + '+08:00';
+  }
+
+  function daysInMonth(year, month) {
+    return new Date(Date.UTC(year, month, 0)).getUTCDate();
+  }
+
+  function parsePostDate(raw) {
+    var s = String(raw == null ? '' : raw).trim();
+    if (!s) return null;
+    var m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:([ Tt])(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?(?:\.\d+)?([Zz]|[+-]\d{2}:?\d{2})?)?$/.exec(s);
+    if (!m) return null;
+
+    var year = Number(m[1]);
+    var month = Number(m[2]);
+    var day = Number(m[3]);
+    if (year < 1970 || year > 2999 || month < 1 || month > 12) return null;
+    if (day < 1 || day > daysInMonth(year, month)) return null;
+
+    var hasTime = !!m[4];
+    var sep = hasTime ? (m[4].toUpperCase() === 'T' ? 'T' : ' ') : ' ';
+    var hour = hasTime ? Number(m[5]) : 0;
+    var minute = hasTime ? Number(m[6]) : 0;
+    var second = hasTime && m[7] != null ? Number(m[7]) : 0;
+    if (hasTime && (hour > 23 || minute > 59 || second > 59)) return null;
+
+    var tz = '';
+    if (hasTime && m[8]) {
+      if (m[8] === 'Z' || m[8] === 'z') {
+        tz = 'Z';
+      } else {
+        var tzm = /^([+-])(\d{2}):?(\d{2})$/.exec(m[8]);
+        if (!tzm) return null;
+        var tzh = Number(tzm[2]);
+        var tzmMin = Number(tzm[3]);
+        if (tzh > 23 || tzmMin > 59) return null;
+        tz = tzm[1] + pad2(tzh) + ':' + pad2(tzmMin);
+      }
+    }
+
+    return {
+      year: year,
+      month: month,
+      day: day,
+      hasTime: hasTime,
+      sep: sep,
+      hour: hour,
+      minute: minute,
+      second: second,
+      tz: tz,
+      raw: s
+    };
+  }
+
+  function formatPostDate(parts, options) {
+    options = options || {};
+    var datePart = parts.year + '-' + pad2(parts.month) + '-' + pad2(parts.day);
+    if (!parts.hasTime) return datePart;
+    var tz = parts.tz || (options.ensureTz ? '+08:00' : '');
+    var sep = parts.sep === 'T' ? 'T' : ' ';
+    return datePart + sep + pad2(parts.hour) + ':' + pad2(parts.minute) + ':' + pad2(parts.second) + tz;
+  }
+
+  function parseDateMs(raw) {
+    var parsed = parsePostDate(raw);
+    if (parsed) {
+      var iso = parsed.year + '-' + pad2(parsed.month) + '-' + pad2(parsed.day) + 'T' +
+        pad2(parsed.hour) + ':' + pad2(parsed.minute) + ':' + pad2(parsed.second) +
+        (parsed.tz || '+08:00');
+      var t = Date.parse(iso);
+      if (!isNaN(t)) return t;
+    }
+    var fallback = Date.parse(String(raw || '').trim().replace(' ', 'T'));
+    return isNaN(fallback) ? 0 : fallback;
+  }
+
+  function validatePostDate(raw) {
+    var s = String(raw == null ? '' : raw).trim();
+    if (!s) return { valid: true, kind: '', message: '' };
+    var parsed = parsePostDate(s);
+    if (!parsed) {
+      return { valid: false, kind: 'error', message: '格式无效（例：2026-12-07 14:30:00+08:00）' };
+    }
+    var notes = [];
+    if (parsed.hasTime && !parsed.tz) {
+      notes.push('未带时区，保存将自动补 +08:00');
+    }
+    var ms = parseDateMs(s);
+    if (ms && ms > Date.now() + 60 * 1000) {
+      notes.push('未来时间：Hugo 默认不会公开未来日期文章');
+    }
+    if (notes.length) {
+      return { valid: true, kind: 'warn', message: notes.join(' · ') };
+    }
+    return { valid: true, kind: '', message: '' };
+  }
+
+  function refreshDateHint() {
+    if (!els.fieldDate || !els.fieldDateHint) return;
+    var check = validatePostDate(els.fieldDate.value);
+    if (els.metaDateWrap) {
+      els.metaDateWrap.classList.toggle('is-invalid', check.kind === 'error');
+      els.metaDateWrap.classList.toggle('is-warn', check.kind === 'warn');
+    }
+    els.fieldDateHint.textContent = check.message || '';
+    els.fieldDateHint.className = 'meta-date-hint' + (check.kind ? ' is-' + check.kind : '');
+    els.fieldDateHint.hidden = !check.message;
+  }
+
+  function normalizeNowDate(raw) {
+    var s = String(raw == null ? '' : raw).trim();
+    if (!s) return '';
+    var m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(s);
+    if (!m) return s;
+    var y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+    if (y < 1970 || y > 2999 || mo < 1 || mo > 12 || d < 1 || d > daysInMonth(y, mo)) return s;
+    return y + '.' + pad2(mo) + '.' + pad2(d);
+  }
+
+  /* ============================================================
+     纸面日历与时间选择器（文章日期 + 近期动态共用）
+     ============================================================ */
+
+  var openDatePopover = null;
+
+  function closeDatePicker() {
+    if (!openDatePopover) return;
+    if (openDatePopover.panel && openDatePopover.panel.parentNode) {
+      openDatePopover.panel.parentNode.removeChild(openDatePopover.panel);
+    }
+    if (openDatePopover.anchor) {
+      openDatePopover.anchor.setAttribute('aria-expanded', 'false');
+    }
+    openDatePopover = null;
+  }
+
+  function positionDatePopover(anchor, panel) {
+    if (!anchor || !panel) return;
+    var r = anchor.getBoundingClientRect();
+    panel.style.left = '0px';
+    panel.style.top = '0px';
+    var pw = panel.offsetWidth || 280;
+    var ph = panel.offsetHeight || 300;
+    var left = Math.max(8, Math.min(r.left, window.innerWidth - pw - 8));
+    var top = r.bottom + 6;
+    if (top + ph > window.innerHeight - 8 && r.top - ph - 6 > 8) {
+      top = r.top - ph - 6;
+    } else if (top + ph > window.innerHeight - 8) {
+      top = Math.max(8, window.innerHeight - ph - 8);
+    }
+    panel.style.left = Math.round(left) + 'px';
+    panel.style.top = Math.round(top) + 'px';
+  }
+
+  function openDatePicker(anchor, opts) {
+    opts = opts || {};
+    if (!anchor) return;
+    if (openDatePopover && openDatePopover.anchor === anchor) {
+      closeDatePicker();
+      return;
+    }
+    closeToolbarMenu();
+    closeDatePicker();
+
+    var mode = opts.mode === 'date-dot' ? 'date-dot' : 'datetime';
+    var today = nowE8Parts();
+    var initial = parsePostDate(opts.value);
+    var selected = {
+      year: initial ? initial.year : today.year,
+      month: initial ? initial.month : today.month,
+      day: initial ? initial.day : today.day,
+      hour: initial ? (initial.hasTime ? initial.hour : 0) : today.hour,
+      minute: initial ? (initial.hasTime ? initial.minute : 0) : today.minute,
+      second: initial ? (initial.hasTime ? initial.second : 0) : today.second,
+      tz: (initial && initial.tz) ? initial.tz : '+08:00'
+    };
+    var viewYear = selected.year;
+    var viewMonth = selected.month;
+
+    var panel = document.createElement('div');
+    panel.className = 'date-popover';
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', mode === 'datetime' ? '选择文章日期与时间' : '选择动态日期');
+    on(panel, 'click', function (e) { e.stopPropagation(); });
+
+    function formatSelected() {
+      if (mode === 'date-dot') {
+        return selected.year + '.' + pad2(selected.month) + '.' + pad2(selected.day);
+      }
+      return selected.year + '-' + pad2(selected.month) + '-' + pad2(selected.day) + ' ' +
+        pad2(selected.hour) + ':' + pad2(selected.minute) + ':' + pad2(selected.second) +
+        (selected.tz || '+08:00');
+    }
+
+    function emit(closeAfter) {
+      if (typeof opts.onChange === 'function') opts.onChange(formatSelected());
+      if (closeAfter) closeDatePicker();
+    }
+
+    /* 头部：上月 / 年月下拉 / 下月 */
+    var head = document.createElement('div');
+    head.className = 'cal-head';
+
+    var prevBtn = document.createElement('button');
+    prevBtn.type = 'button';
+    prevBtn.className = 'cal-nav';
+    prevBtn.textContent = '‹';
+    prevBtn.setAttribute('aria-label', '上个月');
+
+    var titleWrap = document.createElement('div');
+    titleWrap.className = 'cal-title';
+
+    var yearSel = document.createElement('select');
+    yearSel.className = 'cal-select';
+    yearSel.setAttribute('aria-label', '选择年份');
+
+    var monthSel = document.createElement('select');
+    monthSel.className = 'cal-select';
+    monthSel.setAttribute('aria-label', '选择月份');
+    for (var mo = 1; mo <= 12; mo++) {
+      var mOpt = document.createElement('option');
+      mOpt.value = String(mo);
+      mOpt.textContent = pad2(mo) + '月';
+      monthSel.appendChild(mOpt);
+    }
+
+    titleWrap.appendChild(yearSel);
+    titleWrap.appendChild(monthSel);
+
+    var nextBtn = document.createElement('button');
+    nextBtn.type = 'button';
+    nextBtn.className = 'cal-nav';
+    nextBtn.textContent = '›';
+    nextBtn.setAttribute('aria-label', '下个月');
+
+    head.appendChild(prevBtn);
+    head.appendChild(titleWrap);
+    head.appendChild(nextBtn);
+    panel.appendChild(head);
+
+    /* 星期头（周一到周日，与归档热力图一致） */
+    var wk = document.createElement('div');
+    wk.className = 'cal-weekdays';
+    ['一', '二', '三', '四', '五', '六', '日'].forEach(function (w) {
+      var s = document.createElement('span');
+      s.textContent = w;
+      wk.appendChild(s);
+    });
+    panel.appendChild(wk);
+
+    var grid = document.createElement('div');
+    grid.className = 'cal-grid';
+    panel.appendChild(grid);
+
+    var hInput = null, mInput = null, sInput = null, tzBtn = null;
+
+    function syncYearOptions() {
+      var minY = Math.min(today.year - 10, viewYear - 5, selected.year - 2);
+      var maxY = Math.max(today.year + 5, viewYear + 5, selected.year + 2);
+      yearSel.textContent = '';
+      for (var y = minY; y <= maxY; y++) {
+        var opt = document.createElement('option');
+        opt.value = String(y);
+        opt.textContent = y + '年';
+        yearSel.appendChild(opt);
+      }
+      yearSel.value = String(viewYear);
+    }
+
+    function syncTimeInputs() {
+      if (!hInput) return;
+      hInput.value = pad2(selected.hour);
+      mInput.value = pad2(selected.minute);
+      sInput.value = pad2(selected.second);
+      if (tzBtn) tzBtn.textContent = selected.tz || '+08:00';
+    }
+
+    function renderGrid() {
+      syncYearOptions();
+      monthSel.value = String(viewMonth);
+      grid.textContent = '';
+
+      var firstDow = (new Date(Date.UTC(viewYear, viewMonth - 1, 1)).getUTCDay() + 6) % 7; // Mon=0..Sun=6
+      var curDays = daysInMonth(viewYear, viewMonth);
+      var prevYear = viewMonth === 1 ? viewYear - 1 : viewYear;
+      var prevMonth = viewMonth === 1 ? 12 : viewMonth - 1;
+      var prevDays = daysInMonth(prevYear, prevMonth);
+      var nextYear = viewMonth === 12 ? viewYear + 1 : viewYear;
+      var nextMonth = viewMonth === 12 ? 1 : viewMonth + 1;
+
+      for (var cell = 0; cell < 42; cell++) {
+        var cy, cm, cd, isOut = false;
+        if (cell < firstDow) {
+          cy = prevYear; cm = prevMonth; cd = prevDays - firstDow + cell + 1; isOut = true;
+        } else if (cell < firstDow + curDays) {
+          cy = viewYear; cm = viewMonth; cd = cell - firstDow + 1;
+        } else {
+          cy = nextYear; cm = nextMonth; cd = cell - firstDow - curDays + 1; isOut = true;
+        }
+
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'cal-day' + (isOut ? ' is-out' : '');
+        if (cy === today.year && cm === today.month && cd === today.day) btn.classList.add('is-today');
+        if (cy === selected.year && cm === selected.month && cd === selected.day) btn.classList.add('is-selected');
+        btn.textContent = String(cd);
+        btn.setAttribute('data-cal-date', cy + '-' + cm + '-' + cd);
+        grid.appendChild(btn);
+      }
+    }
+
+    on(prevBtn, 'click', function () {
+      if (viewMonth === 1) { viewYear--; viewMonth = 12; }
+      else viewMonth--;
+      renderGrid();
+    });
+    on(nextBtn, 'click', function () {
+      if (viewMonth === 12) { viewYear++; viewMonth = 1; }
+      else viewMonth++;
+      renderGrid();
+    });
+    on(yearSel, 'change', function () {
+      viewYear = Number(yearSel.value) || viewYear;
+      renderGrid();
+    });
+    on(monthSel, 'change', function () {
+      viewMonth = Number(monthSel.value) || viewMonth;
+      renderGrid();
+    });
+    on(grid, 'click', function (e) {
+      var btn = e.target.closest ? e.target.closest('[data-cal-date]') : null;
+      if (!btn) return;
+      var parts = btn.getAttribute('data-cal-date').split('-');
+      selected.year = Number(parts[0]);
+      selected.month = Number(parts[1]);
+      selected.day = Number(parts[2]);
+      viewYear = selected.year;
+      viewMonth = selected.month;
+      renderGrid();
+      emit(mode === 'date-dot');
+    });
+
+    if (mode === 'datetime') {
+      var timeRow = document.createElement('div');
+      timeRow.className = 'cal-time';
+      var tLabel = document.createElement('span');
+      tLabel.textContent = '时间';
+
+      var tInputs = document.createElement('div');
+      tInputs.className = 'cal-time-inputs';
+
+      function makeNum(max, val, label, onUpdate) {
+        var inp = document.createElement('input');
+        inp.type = 'text';
+        inp.inputMode = 'numeric';
+        inp.className = 'cal-time-num';
+        inp.maxLength = 2;
+        inp.value = pad2(val);
+        inp.setAttribute('aria-label', label);
+        on(inp, 'input', function () {
+          var digits = inp.value.replace(/\D+/g, '');
+          if (digits !== inp.value) inp.value = digits;
+          if (digits === '') return;
+          var n = Math.min(max, Math.max(0, parseInt(digits, 10) || 0));
+          onUpdate(n);
+          emit(false);
+        });
+        on(inp, 'blur', function () {
+          var n = Math.min(max, Math.max(0, parseInt(inp.value, 10) || 0));
+          onUpdate(n);
+          inp.value = pad2(n);
+          emit(false);
+        });
+        on(inp, 'keydown', function (e) {
+          if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            var cur = parseInt(inp.value, 10) || 0;
+            var next = e.key === 'ArrowUp' ? (cur + 1) % (max + 1) : (cur + max) % (max + 1);
+            onUpdate(next);
+            inp.value = pad2(next);
+            emit(false);
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            inp.blur();
+            closeDatePicker();
+          }
+        });
+        return inp;
+      }
+
+      hInput = makeNum(23, selected.hour, '小时', function (n) { selected.hour = n; });
+      mInput = makeNum(59, selected.minute, '分钟', function (n) { selected.minute = n; });
+      sInput = makeNum(59, selected.second, '秒', function (n) { selected.second = n; });
+
+      var colon1 = document.createElement('span'); colon1.textContent = ':';
+      var colon2 = document.createElement('span'); colon2.textContent = ':';
+      tInputs.appendChild(hInput);
+      tInputs.appendChild(colon1);
+      tInputs.appendChild(mInput);
+      tInputs.appendChild(colon2);
+      tInputs.appendChild(sInput);
+
+      tzBtn = document.createElement('button');
+      tzBtn.type = 'button';
+      tzBtn.className = 'cal-tz';
+      tzBtn.textContent = selected.tz || '+08:00';
+      tzBtn.title = '点击设为北京时间 +08:00';
+      on(tzBtn, 'click', function () {
+        selected.tz = '+08:00';
+        tzBtn.textContent = '+08:00';
+        emit(false);
+      });
+
+      timeRow.appendChild(tLabel);
+      timeRow.appendChild(tInputs);
+      timeRow.appendChild(tzBtn);
+      panel.appendChild(timeRow);
+    }
+
+    var foot = document.createElement('div');
+    foot.className = 'cal-foot';
+    var quick = document.createElement('div');
+    quick.className = 'cal-quick';
+
+    function makeFootBtn(text, cls, fn) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'cal-foot-btn' + (cls ? ' ' + cls : '');
+      b.textContent = text;
+      on(b, 'click', fn);
+      return b;
+    }
+
+    if (mode === 'datetime') {
+      quick.appendChild(makeFootBtn('此刻', '', function () {
+        var now = nowE8Parts();
+        selected.year = now.year; selected.month = now.month; selected.day = now.day;
+        selected.hour = now.hour; selected.minute = now.minute; selected.second = now.second;
+        selected.tz = '+08:00';
+        viewYear = now.year; viewMonth = now.month;
+        renderGrid();
+        syncTimeInputs();
+        emit(false);
+      }));
+      quick.appendChild(makeFootBtn('00:00', '', function () {
+        selected.hour = 0; selected.minute = 0; selected.second = 0;
+        syncTimeInputs();
+        emit(false);
+      }));
+      quick.appendChild(makeFootBtn('清空', '', function () {
+        if (typeof opts.onChange === 'function') opts.onChange('');
+        closeDatePicker();
+      }));
+      foot.appendChild(quick);
+      foot.appendChild(makeFootBtn('确定', 'is-primary', function () {
+        emit(true);
+      }));
+    } else {
+      quick.appendChild(makeFootBtn('今天', '', function () {
+        var now = nowE8Parts();
+        selected.year = now.year; selected.month = now.month; selected.day = now.day;
+        emit(true);
+      }));
+      quick.appendChild(makeFootBtn('昨天', '', function () {
+        var yest = new Date(Date.now() + 8 * 3600 * 1000 - 24 * 3600 * 1000);
+        selected.year = yest.getUTCFullYear();
+        selected.month = yest.getUTCMonth() + 1;
+        selected.day = yest.getUTCDate();
+        emit(true);
+      }));
+      foot.appendChild(quick);
+      foot.appendChild(makeFootBtn('关闭', '', closeDatePicker));
+    }
+
+    panel.appendChild(foot);
+    document.body.appendChild(panel);
+    anchor.setAttribute('aria-expanded', 'true');
+    openDatePopover = { anchor: anchor, panel: panel };
+    renderGrid();
+    positionDatePopover(anchor, panel);
   }
 
   function stampE8() {
@@ -586,6 +1082,7 @@
     });
 
     setSidebar(false);
+    closeDatePicker();
     if (name === 'gallery') loadGallery();
     if (name === 'about' && !state.about.loaded) loadAbout();
     if (name === 'site' && !state.site.loaded) loadSiteData();
@@ -864,7 +1361,7 @@
     if (idx !== -1) state.posts[idx] = entry;
     else state.posts.unshift(entry);
     state.posts.sort(function (a, b) {
-      return String(b.date || '').localeCompare(String(a.date || ''));
+      return (parseDateMs(b.date) - parseDateMs(a.date)) || a.slug.localeCompare(b.slug);
     });
     return entry;
   }
@@ -962,9 +1459,12 @@
   }
 
   function emptyEditor(message) {
+    closeDatePicker();
     state.current = null;
     state.dirty = false;
     if (els.postMeta) els.postMeta.hidden = true;
+    if (els.fieldDate) els.fieldDate.value = '';
+    refreshDateHint();
     if (els.editorInput) {
       els.editorInput.value = '';
       els.editorInput.disabled = true;
@@ -1007,6 +1507,8 @@
     if (els.fieldTitle) els.fieldTitle.value = meta.title != null ? String(meta.title) : (post.title || '');
     if (els.fieldDescription) els.fieldDescription.value = meta.description != null ? String(meta.description) : '';
     if (els.fieldDate) els.fieldDate.value = meta.date != null ? String(meta.date) : (post.date || '');
+    closeDatePicker();
+    refreshDateHint();
     if (els.fieldDraft) els.fieldDraft.checked = meta.draft === true;
     if (els.fieldTags) els.fieldTags.value = tagsText(meta.tags);
     if (els.fieldSlug) {
@@ -1050,6 +1552,8 @@
     if (els.fieldTitle) els.fieldTitle.value = '';
     if (els.fieldDescription) els.fieldDescription.value = '';
     if (els.fieldDate) els.fieldDate.value = nowE8();
+    closeDatePicker();
+    refreshDateHint();
     if (els.fieldDraft) els.fieldDraft.checked = true;
     if (els.fieldTags) els.fieldTags.value = '';
     if (els.fieldSlug) {
@@ -1136,6 +1640,7 @@
       if (els.fieldTitle) els.fieldTitle.value = draft.title || '';
       if (els.fieldDescription) els.fieldDescription.value = draft.description || '';
       if (els.fieldDate) els.fieldDate.value = draft.date || '';
+      refreshDateHint();
       if (els.fieldDraft) els.fieldDraft.checked = !!draft.draft;
       if (els.fieldTags) els.fieldTags.value = draft.tags || '';
       if (els.editorInput) els.editorInput.value = draft.body || '';
@@ -1653,6 +2158,7 @@
             els.fieldDescription.value = kept.description != null ? String(kept.description) : '';
           }
           if (els.fieldDate) els.fieldDate.value = kept.date != null ? String(kept.date) : '';
+          refreshDateHint();
           if (els.fieldDraft) els.fieldDraft.checked = kept.draft === true;
           if (els.fieldTags) els.fieldTags.value = tagsText(kept.tags);
 
@@ -1725,22 +2231,25 @@
   function normalizePostDate(raw) {
     var s = String(raw == null ? '' : raw).trim();
     if (!s) return '';
-    // 自动补零单数字月/日/时分秒（如 2026-12-4 -> 2026-12-04），避免 Hugo 报 date 无法解析
-    return s.replace(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:([ T])(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?(.*))?$/, function (_, y, mo, d, sep, h, mi, sec, tail) {
-      var out = y + '-' + pad2(Number(mo)) + '-' + pad2(Number(d));
-      if (sep) {
-        out += sep + pad2(Number(h)) + ':' + pad2(Number(mi)) + ':' + pad2(sec != null ? Number(sec) : 0) + (tail || '');
-      }
-      return out;
-    });
+    var parsed = parsePostDate(s);
+    if (!parsed) return s;
+    return formatPostDate(parsed, { ensureTz: true });
   }
 
   function savePost() {
     if (!state.current) return Promise.resolve();
     var values = formValues();
     if (values.date) {
+      var dateCheck = validatePostDate(values.date);
+      if (!dateCheck.valid) {
+        refreshDateHint();
+        toast('日期' + dateCheck.message + '，请修正后再保存。', 'error');
+        if (els.fieldDate) els.fieldDate.focus();
+        return Promise.resolve();
+      }
       values.date = normalizePostDate(values.date);
       if (els.fieldDate) els.fieldDate.value = values.date;
+      refreshDateHint();
     }
 
     if (!values.title) {
@@ -2834,13 +3343,48 @@
       var row = document.createElement('div');
       row.className = 'site-item-row';
 
+      var dateWrap = document.createElement('div');
+      dateWrap.className = 'now-date-wrap';
+
       var date = makeSiteInput(item.date, 'YYYY.MM.DD', '动态日期');
       date.addEventListener('input', function () { item.date = date.value; markSiteDirty('now'); });
+      date.addEventListener('blur', function () {
+        var norm = normalizeNowDate(date.value);
+        if (norm !== date.value) {
+          date.value = norm;
+          item.date = norm;
+          markSiteDirty('now');
+        }
+      });
+
+      var pickBtn = document.createElement('button');
+      pickBtn.type = 'button';
+      pickBtn.className = 'now-date-btn';
+      pickBtn.textContent = '日历';
+      pickBtn.title = '选择动态日期';
+      pickBtn.setAttribute('aria-label', '选择动态日期');
+      pickBtn.setAttribute('aria-haspopup', 'dialog');
+      pickBtn.setAttribute('aria-expanded', 'false');
+      pickBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        openDatePicker(pickBtn, {
+          mode: 'date-dot',
+          value: date.value,
+          onChange: function (val) {
+            date.value = val;
+            item.date = val;
+            markSiteDirty('now');
+          }
+        });
+      });
+
+      dateWrap.appendChild(date);
+      dateWrap.appendChild(pickBtn);
 
       var text = makeSiteTextarea(item.text, '写一条简短的近期动态', '动态内容');
       text.addEventListener('input', function () { item.text = text.value; markSiteDirty('now'); });
 
-      row.appendChild(date);
+      row.appendChild(dateWrap);
       row.appendChild(text);
       row.appendChild(makeSiteActions('now', index, state.site.now.length));
       els.nowList.appendChild(row);
@@ -2908,9 +3452,9 @@
   }
 
   function addNowItem() {
-    var d = new Date();
+    var d = nowE8Parts();
     state.site.now.unshift({
-      date: d.getFullYear() + '.' + pad2(d.getMonth() + 1) + '.' + pad2(d.getDate()),
+      date: d.year + '.' + pad2(d.month) + '.' + pad2(d.day),
       text: ''
     });
     renderNowList();
@@ -3767,6 +4311,7 @@
   }
 
   function toggleToolbarPopover(menu, onOpen) {
+    closeDatePicker();
     if (openToolbarMenu && openToolbarMenu.wrap === menu.wrap) {
       closeToolbarMenu();
       return;
@@ -4721,16 +5266,29 @@
     syncResponsivePane();
 
     document.addEventListener('click', function (event) {
-      if (!openToolbarMenu) return;
-      if (openToolbarMenu.wrap && openToolbarMenu.wrap.contains(event.target)) return;
-      closeToolbarMenu();
+      if (openToolbarMenu && (!openToolbarMenu.wrap || !openToolbarMenu.wrap.contains(event.target))) {
+        closeToolbarMenu();
+      }
+      if (openDatePopover &&
+          (!openDatePopover.panel || !openDatePopover.panel.contains(event.target)) &&
+          (!openDatePopover.anchor || !openDatePopover.anchor.contains(event.target))) {
+        closeDatePicker();
+      }
     });
-    window.addEventListener('resize', closeToolbarMenu);
+    window.addEventListener('resize', function () {
+      closeToolbarMenu();
+      closeDatePicker();
+    });
 
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape') {
         // 弹窗自己处理 Esc，别在关闭弹窗的同时退出专注/侧栏
         if (state.modal) return;
+        if (openDatePopover) {
+          event.preventDefault();
+          closeDatePicker();
+          return;
+        }
         if (openToolbarMenu) {
           event.preventDefault();
           closeToolbarMenu();
@@ -4815,8 +5373,65 @@
       var eventName = field.type === 'checkbox' ? 'change' : 'input';
       on(field, eventName, function () {
         if (field === els.fieldDraft) syncSaveButtonLabel();
+        if (field === els.fieldDate) refreshDateHint();
         markDirty();
       });
+    });
+
+    on(els.fieldDate, 'blur', function () {
+      if (!els.fieldDate) return;
+      var raw = els.fieldDate.value.trim();
+      if (!raw) {
+        refreshDateHint();
+        return;
+      }
+      var check = validatePostDate(raw);
+      if (check.valid) {
+        var norm = normalizePostDate(raw);
+        if (norm !== els.fieldDate.value) {
+          els.fieldDate.value = norm;
+          markDirty();
+        }
+      }
+      refreshDateHint();
+    });
+
+    on(els.fieldDate, 'keydown', function (event) {
+      if (event.key === 'ArrowDown' && els.datePickerBtn) {
+        event.preventDefault();
+        openDatePicker(els.datePickerBtn, {
+          mode: 'datetime',
+          value: els.fieldDate.value,
+          onChange: function (val) {
+            els.fieldDate.value = val;
+            refreshDateHint();
+            markDirty();
+          }
+        });
+      }
+    });
+
+    on(els.datePickerBtn, 'click', function (event) {
+      event.stopPropagation();
+      if (!state.current || !els.fieldDate) return;
+      openDatePicker(els.datePickerBtn, {
+        mode: 'datetime',
+        value: els.fieldDate.value,
+        onChange: function (val) {
+          els.fieldDate.value = val;
+          refreshDateHint();
+          markDirty();
+        }
+      });
+    });
+
+    on(els.dateNowBtn, 'click', function () {
+      if (!state.current || !els.fieldDate) return;
+      closeDatePicker();
+      els.fieldDate.value = nowE8();
+      refreshDateHint();
+      markDirty();
+      toast('已更新为当前北京时间');
     });
 
     on(els.fieldSlug, 'input', function () {

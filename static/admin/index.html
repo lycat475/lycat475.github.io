@@ -9,7 +9,7 @@
   <script src="/js/theme-init.js?v=5"></script>
   <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
   <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
-  <link rel="stylesheet" href="./admin.css?v=7">
+  <link rel="stylesheet" href="./admin.css?v=8">
 </head>
 <body class="admin">
 
@@ -143,9 +143,19 @@
             <div id="post-meta" class="post-meta" hidden>
               <input id="field-title" class="meta-title" type="text" placeholder="文章标题" aria-label="文章标题">
               <div class="meta-row">
-                <label class="meta-field"><span>日期</span>
-                  <input id="field-date" type="text" placeholder="2026-12-04 12:00:00+08:00" inputmode="numeric">
-                </label>
+                <div class="meta-field meta-date" id="meta-date-wrap">
+                  <label class="meta-date-label" for="field-date">日期</label>
+                  <div class="meta-date-control">
+                    <input id="field-date" type="text" placeholder="2026-12-04 12:00:00+08:00"
+                           inputmode="numeric" autocomplete="off" spellcheck="false">
+                    <button id="date-picker-btn" class="date-btn" type="button"
+                            title="打开日历选择日期与时间" aria-label="打开日历选择日期与时间"
+                            aria-haspopup="dialog" aria-expanded="false">日历</button>
+                    <button id="date-now-btn" class="date-btn" type="button"
+                            title="更新为当前北京时间 (+08:00)" aria-label="更新为当前北京时间">此刻</button>
+                  </div>
+                  <span id="field-date-hint" class="meta-date-hint" role="status" aria-live="polite" hidden></span>
+                </div>
                 <label class="meta-field meta-desc"><span>简介</span>
                   <input id="field-description" type="text" placeholder="一句话简介（可选）">
                 </label>
@@ -364,6 +374,6 @@
 
   <script src="./github.js?v=5"></script>
   <script src="./md.js?v=7"></script>
-  <script src="./app.js?v=8"></script>
+  <script src="./app.js?v=9"></script>
 </body>
 </html>
