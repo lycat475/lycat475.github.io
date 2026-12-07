@@ -1,10 +1,12 @@
 ---
-title: "Re0:从零开始的web学习 1.sql注入入门"
+title: "Re0:从零开始的web学习 part.1"
+description: "sql注入入门"
 date: "2026-12-07 14:57:36+08:00"
 draft: false
 tags: ["notes"]
 ---
 
+# sql注入入门
 *目前的笔记基于sqli-lab 1-10而写*
 ## 1.判断注入和闭合
 进入一个数据库
