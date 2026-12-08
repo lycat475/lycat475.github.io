@@ -1,23 +1,18 @@
-/* ---------- 自托管字体（子集见 static/fonts，生成脚本见 README） ---------- */
+/* ---------- 自托管字体（NotoSansSC 由 noto-chunks.css 按 unicode-range 分 14 片加载） ---------- */
 @font-face {
   font-family: "JBMono";
   src: url("/fonts/jetbrains-mono-400.woff2") format("woff2");
-  font-weight: 400; font-style: normal; font-display: swap;
+  font-weight: 400; font-style: normal; font-display: block;
 }
 @font-face {
   font-family: "JBMono";
   src: url("/fonts/jetbrains-mono-600.woff2") format("woff2");
-  font-weight: 600; font-style: normal; font-display: swap;
-}
-@font-face {
-  font-family: "NotoSansSC";
-  src: url("/fonts/noto-sans-sc-400.woff2") format("woff2");
-  font-weight: 400; font-style: normal; font-display: swap;
+  font-weight: 600; font-style: normal; font-display: block;
 }
 @font-face {
   font-family: "MeowRounded";
   src: url("/fonts/rhr-meow-400.woff2") format("woff2");
-  font-weight: 400; font-style: normal; font-display: swap;
+  font-weight: 400; font-style: normal; font-display: block;
 }
 
 /* lycat475 — 文献极简（A 密度）+ 摄影画廊（E 密度），一套字体、一套间距 */
@@ -2259,64 +2254,108 @@ html.js-motion .essay-thumbs img.is-loading {
   transform: scale(1.018);
 }
 
-/* ---------- 动效 J：字体加载特效（顶部墨韵流光 + 柔和着墨显影） ---------- */
+/* ---------- 动效 J：无幕布 · 方案 A 墨迹流光加载 + 柔焦扫开显影 ---------- */
 @keyframes font-bar-sweep {
   0%   { transform: translate3d(-65%, 0, 0); }
   100% { transform: translate3d(165%, 0, 0); }
 }
-@keyframes font-ink-breathe {
-  0%, 100% { opacity: .86; }
-  50%      { opacity: .66; }
+@keyframes fl-line-shimmer {
+  0%   { transform: translate3d(-100%, 0, 0); }
+  100% { transform: translate3d(100%, 0, 0); }
+}
+@keyframes fl-line-reveal {
+  0%   { opacity: 0; filter: blur(4px); clip-path: inset(0 100% 0 0); }
+  40%  { opacity: 1; }
+  100% { opacity: 1; filter: blur(0); clip-path: inset(0 0 0 0); }
 }
 html.js-motion.fonts-loading body::after {
   content: "";
   position: fixed;
-  top: 0;
-  left: 0;
-  width: 42vw;
-  height: 2px;
+  top: 0; left: 0;
+  width: 40vw; height: 2px;
   z-index: 8001;
   pointer-events: none;
   background: linear-gradient(
     90deg,
     transparent,
-    color-mix(in srgb, var(--paper) 75%, var(--accent)) 45%,
+    color-mix(in srgb, var(--paper) 65%, var(--accent)) 45%,
     var(--accent) 55%,
     transparent
   );
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 55%, transparent);
   will-change: transform;
-  animation: font-bar-sweep 1.25s cubic-bezier(.4, 0, .2, 1) infinite;
+  animation: font-bar-sweep 1.15s cubic-bezier(.4, 0, .2, 1) infinite;
 }
-html.js-motion .essay-head,
-html.js-motion .page-head,
-html.js-motion .prose,
-html.js-motion .index,
-html.js-motion .archive-list,
-html.js-motion .now-list,
-html.js-motion .links-list {
-  transition: opacity .42s cubic-bezier(.22, 1, .36, 1);
+html.js-motion .fl-line.is-wait {
+  position: relative;
+  overflow: hidden;
+  width: fit-content;
+  max-width: 100%;
+  color: transparent !important;
+  user-select: none;
 }
-html.js-motion.fonts-loading .essay-head,
-html.js-motion.fonts-loading .page-head,
-html.js-motion.fonts-loading .prose,
-html.js-motion.fonts-loading .index,
-html.js-motion.fonts-loading .archive-list,
-html.js-motion.fonts-loading .now-list,
-html.js-motion.fonts-loading .links-list {
-  animation: font-ink-breathe 1.3s ease-in-out infinite;
+html.js-motion .fl-line.is-wait::before {
+  content: "";
+  position: absolute;
+  inset: 20% 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 8%, var(--paper-2));
+  pointer-events: none;
+}
+html.js-motion .fl-line.is-wait::after {
+  content: "";
+  position: absolute;
+  inset: 20% 0;
+  border-radius: 999px;
+  background: linear-gradient(
+    100deg,
+    transparent 20%,
+    color-mix(in srgb, var(--paper) 78%, transparent) 50%,
+    transparent 80%
+  );
+  will-change: transform;
+  pointer-events: none;
+  animation: fl-line-shimmer 1.35s cubic-bezier(.4, 0, .2, 1) infinite;
+}
+html.js-motion[data-theme="dark"] .fl-line.is-wait::before {
+  background: color-mix(in srgb, var(--ink) 11%, var(--paper-2));
+}
+html.js-motion[data-theme="dark"] .fl-line.is-wait::after {
+  background: linear-gradient(
+    100deg,
+    transparent 20%,
+    color-mix(in srgb, var(--ink) 14%, transparent) 50%,
+    transparent 80%
+  );
+}
+@media (prefers-color-scheme: dark) {
+  html.js-motion:not([data-theme="light"]) .fl-line.is-wait::before {
+    background: color-mix(in srgb, var(--ink) 11%, var(--paper-2));
+  }
+  html.js-motion:not([data-theme="light"]) .fl-line.is-wait::after {
+    background: linear-gradient(
+      100deg,
+      transparent 20%,
+      color-mix(in srgb, var(--ink) 14%, transparent) 50%,
+      transparent 80%
+    );
+  }
+}
+html.js-motion .fl-line.is-reveal {
+  will-change: clip-path, opacity, filter;
+  animation: fl-line-reveal .6s cubic-bezier(.22, 1, .36, 1) both;
+  animation-delay: calc(var(--fl-row, 0) * 55ms);
 }
 @media (prefers-reduced-motion: reduce) {
-  html.js-motion .is-img-loading.is-img-shimmer::after,
   html.js-motion.fonts-loading body::after,
-  html.js-motion.fonts-loading .essay-head,
-  html.js-motion.fonts-loading .page-head,
-  html.js-motion.fonts-loading .prose,
-  html.js-motion.fonts-loading .index,
-  html.js-motion.fonts-loading .archive-list,
-  html.js-motion.fonts-loading .now-list,
-  html.js-motion.fonts-loading .links-list {
+  html.js-motion .is-img-loading.is-img-shimmer::after,
+  html.js-motion .fl-line.is-wait::after,
+  html.js-motion .fl-line.is-reveal {
     animation: none !important;
   }
+  html.js-motion .fl-line.is-wait { color: inherit !important; }
+  html.js-motion .fl-line.is-wait::before,
+  html.js-motion .fl-line.is-wait::after { display: none; }
   html.js-motion .plate img.is-loading,
   html.js-motion .post img.is-loading,
   html.js-motion .essay-thumbs img.is-loading {

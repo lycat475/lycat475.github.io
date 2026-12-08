@@ -6,17 +6,12 @@
 @font-face {
   font-family: "JBMono";
   src: url("/fonts/jetbrains-mono-400.woff2") format("woff2");
-  font-weight: 400; font-style: normal; font-display: swap;
+  font-weight: 400; font-style: normal; font-display: block;
 }
 @font-face {
   font-family: "JBMono";
   src: url("/fonts/jetbrains-mono-600.woff2") format("woff2");
-  font-weight: 600; font-style: normal; font-display: swap;
-}
-@font-face {
-  font-family: "NotoSansSC";
-  src: url("/fonts/noto-sans-sc-400.woff2") format("woff2");
-  font-weight: 400; font-style: normal; font-display: swap;
+  font-weight: 600; font-style: normal; font-display: block;
 }
 
 :root {

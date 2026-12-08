@@ -27,8 +27,10 @@
 <meta name="twitter:description" content="{{ $ogDesc }}">
 <meta name="twitter:image" content="{{ $ogImage }}">
 <link rel="canonical" href="{{ .Permalink }}">
-{{/* 预加载轻量的等宽主字体（19KB），首屏数字/导航/终端更快就绪 */}}
+{{/* 预加载轻量核心字体（JBMono 400/600 + 首页/公共 UI 中文分片 00，合计约 82KB） */}}
 <link rel="preload" href="{{ "fonts/jetbrains-mono-400.woff2" | relURL }}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{{ "fonts/jetbrains-mono-600.woff2" | relURL }}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{{ "fonts/noto-sans-sc-00.woff2" | relURL }}" as="font" type="font/woff2" crossorigin>
 {{/* 首屏主题脚本外置：同步加载，保证在 CSS/首屏渲染前执行且不闪白。 */}}
 <script src="{{ "js/theme-init.js" | relURL }}?v={{ partial "asset-v.html" "js/theme-init.js" }}"></script>
 <link rel="icon" href="{{ "favicon.ico" | relURL }}?v={{ partial "asset-v.html" "favicon.ico" }}" sizes="16x16 32x32 48x48">
@@ -40,8 +42,8 @@
 {{ if eq .Section "gallery" }}
 <link rel="stylesheet" href="{{ printf "%s?v=%s" ("vendor/photoswipe.css" | relURL) (partial "asset-v.html" "vendor/photoswipe.css") }}">
 {{ end }}
-{{/* chroma 在前、main 在后：main 的覆盖优先 */}}
-{{ $css := slice (resources.Get "css/chroma.css") (resources.Get "css/chroma-dark.css") (resources.Get "css/main.css") | resources.Concat "css/bundle.css" | minify | fingerprint }}
+{{/* noto-chunks + chroma 在前、main 在后：main 的覆盖优先 */}}
+{{ $css := slice (resources.Get "css/noto-chunks.css") (resources.Get "css/chroma.css") (resources.Get "css/chroma-dark.css") (resources.Get "css/main.css") | resources.Concat "css/bundle.css" | minify | fingerprint }}
 <link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
 {{/* 结构化数据：字段全部取自页面 / 站点配置，不写额外文案 */}}
 {{ $about := site.GetPage "/about" }}

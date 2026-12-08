@@ -2492,14 +2492,70 @@
     onScroll();          // 立即按当前滚动位置摆好视差/吸附/进度
   }
 
-  /* ---------- 字体加载特效（顶部墨韵流光 + 柔和着墨显影） ---------- */
+  /* ---------- 无幕布逐字字体加载动效 + 后台静默预取剩余分片 ---------- */
+  var NOTO_REST_CHUNKS = [
+    '/fonts/noto-sans-sc-01.woff2', '/fonts/noto-sans-sc-02.woff2',
+    '/fonts/noto-sans-sc-03.woff2', '/fonts/noto-sans-sc-04.woff2',
+    '/fonts/noto-sans-sc-05.woff2', '/fonts/noto-sans-sc-06.woff2',
+    '/fonts/noto-sans-sc-07.woff2', '/fonts/noto-sans-sc-08.woff2',
+    '/fonts/noto-sans-sc-09.woff2', '/fonts/noto-sans-sc-10.woff2',
+    '/fonts/noto-sans-sc-11.woff2', '/fonts/noto-sans-sc-12.woff2',
+    '/fonts/noto-sans-sc-13.woff2'
+  ];
+
+  function prefetchRemainingFonts() {
+    if (!window.fetch) return;
+    try {
+      if (sessionStorage.getItem('fontsAllPrefetched') === '1') return;
+    } catch (e) {}
+    // 尊重系统省流量开关
+    var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (conn && conn.saveData) return;
+
+    var start = function () {
+      var queue = NOTO_REST_CHUNKS.slice();
+      var running = 0;
+      var okCount = 0;
+      var pump = function () {
+        if (!queue.length) {
+          if (running === 0 && okCount === NOTO_REST_CHUNKS.length) {
+            try { sessionStorage.setItem('fontsAllPrefetched', '1'); } catch (e) {}
+          }
+          return;
+        }
+        while (running < 2 && queue.length) {
+          var url = queue.shift();
+          running++;
+          fetch(url, { credentials: 'same-origin', priority: 'low' })
+            .then(function (r) { if (r && r.ok) okCount++; })
+            .catch(function () {})
+            .then(function () { running--; pump(); });
+        }
+      };
+      pump();
+    };
+
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(start, { timeout: 2200 });
+    } else {
+      window.setTimeout(start, 900);
+    }
+  }
+
   function initFontLoading() {
     var root = document.documentElement;
     if (!document.fonts || !root.classList.contains('js-motion')) {
       root.classList.remove('fonts-loading');
+      prefetchRemainingFonts();
       return;
     }
+
+    var marked = [];
     var guardTimer = null;
+    var cleanTimer = null;
+    var active = false;
+    var closed = false;
+
     function hasLoadingFace() {
       if (document.fonts.status === 'loading') return true;
       var loading = false;
@@ -2510,21 +2566,71 @@
       }
       return loading;
     }
-    function startLoading() {
-      root.classList.add('fonts-loading');
-      clearTimeout(guardTimer);
-      guardTimer = window.setTimeout(finish, 2500);
+
+    function markVisibleLines() {
+      if (marked.length) return;
+      var targets = document.querySelectorAll(
+        '.site-name, .site-nav a, .essay-head h1, .essay-intro, .essay-meta span, ' +
+        '.page-head h1, .page-head p, .index-row a, .archive-row a, .prose h1, .prose h2, .prose p'
+      );
+      var vh = window.innerHeight || 900;
+      var maxLines = 18;
+      for (var i = 0; i < targets.length && marked.length < maxLines; i++) {
+        var el = targets[i];
+        if (!el.textContent || !el.textContent.trim()) continue;
+        var rect = el.getBoundingClientRect();
+        if (!rect.width || !rect.height || rect.bottom < 0 || rect.top > vh) continue;
+        // 同一行顶部区域（页头）共享 row 0，下方按视觉层次错峰
+        var rowIdx = rect.top < 96 ? 0 : Math.min(7, marked.length);
+        el.classList.add('fl-line', 'is-wait');
+        el.style.setProperty('--fl-row', String(rowIdx));
+        marked.push(el);
+      }
     }
+
+    function cleanupLines() {
+      for (var i = 0; i < marked.length; i++) {
+        marked[i].classList.remove('fl-line', 'is-wait', 'is-reveal');
+        marked[i].style.removeProperty('--fl-row');
+      }
+      marked = [];
+    }
+
+    function startLineEffect() {
+      if (closed || active) return;
+      active = true;
+      root.classList.add('fonts-loading');
+      markVisibleLines();
+      clearTimeout(guardTimer);
+      guardTimer = window.setTimeout(finish, 2400);
+    }
+
     function finish() {
+      if (closed) return;
+      closed = true;
+      active = false;
       clearTimeout(guardTimer);
       root.classList.remove('fonts-loading');
       root.classList.add('fonts-ready');
       try { sessionStorage.setItem('fontsLoaded', '1'); } catch (e) {}
       ensureHeadGlass();
+
+      if (marked.length) {
+        for (var i = 0; i < marked.length; i++) {
+          marked[i].classList.remove('is-wait');
+          marked[i].classList.add('is-reveal');
+        }
+        // 等所有行扫开显影结束后彻底清理临时类，零 DOM / 动画残留
+        cleanTimer = window.setTimeout(cleanupLines, 1020);
+      }
+      // 首页/当前页字体就绪后，后台静默把其余分片全下完进缓存
+      prefetchRemainingFonts();
     }
+
     function settle() {
+      if (closed) return;
       if (hasLoadingFace()) {
-        startLoading();
+        startLineEffect();
         if (document.fonts.ready && document.fonts.ready.then) {
           document.fonts.ready.then(function () {
             if (!hasLoadingFace()) finish();
@@ -2534,8 +2640,11 @@
         finish();
       }
     }
+
     if (document.fonts.addEventListener) {
-      document.fonts.addEventListener('loading', startLoading);
+      document.fonts.addEventListener('loading', function () {
+        if (!closed) startLineEffect();
+      });
       document.fonts.addEventListener('loadingdone', function () {
         if (!hasLoadingFace()) finish();
       });
@@ -2543,7 +2652,6 @@
         if (!hasLoadingFace()) finish();
       });
     }
-    // 等首帧排版触发 @font-face 请求后再判定是否已从缓存就绪
     window.requestAnimationFrame(settle);
   }
 
