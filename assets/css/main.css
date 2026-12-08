@@ -24,21 +24,21 @@
 
 :root {
   /* 纸与墨：整体偏暖，压掉终端/论文的冷感 */
-  --paper: #faf4e8;
-  --paper-2: #f1e8d6;
+  --paper: #faf8f4;
+  --paper-2: #f3f0ea;
   --ink: #1d1a17;
   --ink-soft: #6b6155;
-  --rule: #e0d3bd;
-  --rule-soft: #ede4d2;
+  --rule: #e4ded4;
+  --rule-soft: #efebe4;
   --accent: #a13c2c;
 
   --serif: "JBMono", "NotoSansSC", "PingFang SC", "Microsoft YaHei", sans-serif;
   --mono: "JBMono", "NotoSansSC", "PingFang SC", "Microsoft YaHei", monospace;
   --meow: "MeowRounded", "NotoSansSC", sans-serif;
 
-  --page: 50rem;        /* 文字页：800px 档，宽屏下正文不再缩成中间三分之一 */
-  --page-fit: calc(var(--page) - 2px); /* 审计 E6 要求文章栏 < 800px，留 2px 余量 */
-  --wide: 68rem;        /* 相册 / 显式宽栏 */
+  --page: 56rem;        /* 文字页：896px 档 */
+  --page-fit: var(--page);
+  --wide: 68rem;        /* 首页 / 相册：1088px 档 */
   --gutter: 1.35rem;
 }
 
@@ -66,7 +66,6 @@ body::before {
   background: var(--accent);
   z-index: 65;
   pointer-events: none;
-  transition: background-color .28s ease;
 }
 
 .wrap { width: min(100% - 2 * var(--gutter), var(--page-fit)); margin: 0 auto; }
@@ -1178,25 +1177,25 @@ a.hm-cell {
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --paper: #16120f;
-    --paper-2: #211b16;
+    --paper: #090808;
+    --paper-2: #110f0e;
     --ink: #e9e3d9;
     --ink-soft: #a89d8f;
-    --rule: #382e26;
-    --rule-soft: #28211b;
-    --accent: #df7762;
+    --rule: #241f1c;
+    --rule-soft: #181513;
+    --accent: #d97460;
     --pswp-bg: #090808;
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --paper: #16120f;
-  --paper-2: #211b16;
+  --paper: #090808;
+  --paper-2: #110f0e;
   --ink: #e9e3d9;
   --ink-soft: #a89d8f;
-  --rule: #382e26;
-  --rule-soft: #28211b;
-  --accent: #df7762;
+  --rule: #241f1c;
+  --rule-soft: #181513;
+  --accent: #d97460;
   --pswp-bg: #090808;
 }
 
@@ -1210,16 +1209,16 @@ a.hm-cell {
   --rule: #d2ddd9;
   --rule-soft: #e3ece9;
   --accent: #2d6a62;
-  --pswp-bg: #0d1614;
+  --pswp-bg: #0a0e0d;
 }
 :root[data-palette="celadon"][data-theme="dark"] {
   color-scheme: dark;
-  --paper: #101514;
-  --paper-2: #171f1d;
+  --paper: #0a0e0d;
+  --paper-2: #111816;
   --ink: #e2eae8;
   --ink-soft: #92a39e;
-  --rule: #273431;
-  --rule-soft: #1c2624;
+  --rule: #202c29;
+  --rule-soft: #161f1d;
   --accent: #6ab4a8;
 }
 :root[data-palette="slate"] {
@@ -1230,16 +1229,16 @@ a.hm-cell {
   --rule: #d8dfe8;
   --rule-soft: #e8edf3;
   --accent: #2b5c8f;
-  --pswp-bg: #0f131a;
+  --pswp-bg: #0b0d10;
 }
 :root[data-palette="slate"][data-theme="dark"] {
   color-scheme: dark;
-  --paper: #111317;
-  --paper-2: #1a1e24;
+  --paper: #0b0d10;
+  --paper-2: #12151a;
   --ink: #e5e9f0;
   --ink-soft: #949fae;
-  --rule: #2b313c;
-  --rule-soft: #1f242d;
+  --rule: #232832;
+  --rule-soft: #181c23;
   --accent: #76a7dc;
 }
 
@@ -1254,31 +1253,61 @@ a.hm-cell {
 :root[data-theme="dark"] .theme-toggle::before { content: "☀"; }
 .theme-toggle:hover { color: var(--ink); border-bottom-color: var(--rule); }
 
-/* 极简小色点：无背景无边框，只画 9px 圆点；点一下循环三套配色 */
+/* 极简配色开关：用当前纸色名（暖纸/青瓷/冷白）直接融入导航，一眼可辨、不突兀、无需 tooltip */
 .palette-toggle {
-  display: inline-flex; align-items: center; justify-content: center;
-  align-self: center;
-  width: 1.25rem; height: 1.25rem;
-  margin: 0; padding: 0;
-  background: none; border: 0; cursor: pointer;
-  color: inherit; line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: .36rem;
+  font-family: inherit; font-size: .88rem; line-height: 1;
+  letter-spacing: .04em;
+  color: var(--ink-soft); background: none; border: 0;
+  padding: 0 0 3px; cursor: pointer; border-bottom: 1px solid transparent;
+  transition: color .2s ease, border-color .2s ease;
 }
-.palette-toggle::before {
+.palette-toggle::before { content: "暖纸"; }
+:root[data-palette="celadon"] .palette-toggle::before { content: "青瓷"; }
+:root[data-palette="slate"]   .palette-toggle::before { content: "冷白"; }
+/* 左侧 6px 实时主题色小圆点（不占文字宽度，悬停轻微放大） */
+.palette-toggle::after {
   content: "";
-  width: 9px; height: 9px; border-radius: 50%;
+  width: 6px; height: 6px;
+  border-radius: 50%;
   background: var(--accent);
-  transition: transform .2s cubic-bezier(.22, 1, .36, 1);
+  order: -1;
+  flex: 0 0 6px;
+  transition: transform .24s ease;
 }
-.palette-toggle:hover::before { transform: scale(1.22); }
-.palette-toggle:focus-visible { outline-offset: 2px; border-radius: 50%; }
+.palette-toggle:hover::after { transform: scale(1.2); }
+.palette-toggle:hover { color: var(--ink); border-bottom-color: var(--rule); }
 @media (prefers-reduced-motion: reduce) {
-  .palette-toggle::before { transition: none; }
+  .palette-toggle { transition: none; }
 }
-/* 让色点与 ◐ 成对，不跟导航文字抢间距 */
-.site-nav .palette-toggle { margin-right: -.7rem; }
+/* 与「关于」留出淡淡分隔，和 ◐ 组成右侧轻控制组 */
+.site-nav .palette-toggle {
+  padding-left: .95rem;
+  margin-left: .1rem;
+  border-left: 1px solid var(--rule);
+  margin-right: -.55rem;
+}
+@media (min-width: 461px) and (max-width: 640px) {
+  .site-nav .palette-toggle {
+    margin-left: 0;
+    margin-right: -.2rem;
+    padding-left: .55rem;
+  }
+}
 @media (max-width: 460px) {
-  .site-nav .palette-toggle { margin-left: auto; margin-right: -.35rem; }
+  .site-nav .palette-toggle {
+    margin-left: auto;
+    margin-right: -.3rem;
+    padding-left: 0;
+    border-left: 0;
+  }
   .site-nav .theme-toggle { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .palette-toggle::after { transition: none; }
+  .palette-toggle:hover::after { transform: none; }
 }
 
 /* 触控屏 / 窄屏：把切换按钮的纵向热区做大，同时用负边距抵消，不撑高 .site-head */
@@ -1392,15 +1421,13 @@ a.hm-cell {
 .essay-meta a:hover { color: var(--accent); }
 
 .essay-posts { padding: 2.2rem 0 2.6rem; }
-.essay-list { border-top: 0; }
 .essay-list .index-row {
-  grid-template-columns: 6.2rem 1fr auto;
+  grid-template-columns: 6.8rem 1fr auto;
   gap: 1.25rem;
   align-items: baseline;
   padding: 1.25rem 0;
   border-bottom: 1px solid var(--rule-soft);
 }
-.essay-list .index-row:first-child { border-top: 1px solid var(--rule); }
 .essay-list .index-row:last-child { border-bottom: 0; }
 .essay-list .index-row a {
   font-size: 1.14rem;
@@ -2122,31 +2149,6 @@ html.palette-vt::view-transition-new(palette-ring) {
   html.theme-vt::view-transition-old(root),
   html.palette-vt::view-transition-new(palette-ring) { animation: none; }
   .palette-ring { display: none; }
-}
-
-/* ---------- 墨水扩散前缘环：配色切换时沿扩散圆弧描一圈主题色细边（纯装饰，减弱动效下不生成） ---------- */
-@keyframes palette-wave-out {
-  0%   { transform: translate(-50%, -50%) scale(0); opacity: .9; }
-  65%  { opacity: .55; }
-  100% { transform: translate(-50%, -50%) scale(1); opacity: 0; }
-}
-.palette-wave {
-  position: fixed;
-  left: var(--vt-x, 50%);
-  top: var(--vt-y, 50%);
-  width: calc(var(--vt-r, 150vmax) * 2);
-  height: calc(var(--vt-r, 150vmax) * 2);
-  border-radius: 50%;
-  border: 2px solid color-mix(in srgb, var(--accent) 78%, transparent);
-  box-shadow:
-    inset 0 0 42px color-mix(in srgb, var(--accent) 24%, transparent),
-    0 0 28px color-mix(in srgb, var(--accent) 28%, transparent);
-  pointer-events: none;
-  z-index: 99999;
-  animation: palette-wave-out .52s cubic-bezier(.22, 1, .36, 1) forwards;
-}
-@media (prefers-reduced-motion: reduce) {
-  .palette-wave { display: none; }
 }
 
 /* ---------- 动效 A：首页手记入场（仅 html.js-motion） ----------
