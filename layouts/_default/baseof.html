@@ -13,7 +13,7 @@
   </div>
 </body>
 {{ else }}
-{{ $wide := or .IsHome (eq .Section "gallery") .Params.wide }}
+{{ $wide := or (eq .Section "gallery") .Params.wide }}
 <body{{ if $wide }} class="wide"{{ end }}>
   <a class="skip" href="#main">跳到正文</a>
   <header class="site-head">
@@ -23,7 +23,7 @@
         {{ $u := .URL | relURL }}
         <a href="{{ $u }}"{{ if eq $u $.RelPermalink }} aria-current="page"{{ end }}>{{ .Name }}</a>
       {{ end }}
-      <button class="palette-toggle" type="button" aria-label="配色：暖纸·砖红（点击切换）"></button>
+      <button class="palette-toggle" type="button" aria-label="配色：暖纸·砖红（点击切换）" title="配色：暖纸·砖红（点击切换）"></button>
       <button class="theme-toggle" type="button" aria-label="切换到暗色" aria-pressed="false" title="切换亮色/暗色"></button>
     </nav>
   </header>

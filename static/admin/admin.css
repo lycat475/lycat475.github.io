@@ -62,12 +62,12 @@
 }
 :root[data-palette="celadon"][data-theme="dark"] {
   color-scheme: dark;
-  --paper: #0a0e0d;
-  --paper-2: #111816;
+  --paper: #101514;
+  --paper-2: #171f1d;
   --ink: #e2eae8;
   --ink-soft: #92a39e;
-  --rule: #202c29;
-  --rule-soft: #161f1d;
+  --rule: #273431;
+  --rule-soft: #1c2624;
   --accent: #6ab4a8;
   --card-shadow: 0 24px 70px -34px rgba(0, 0, 0, .9);
 }
@@ -82,12 +82,12 @@
 }
 :root[data-palette="slate"][data-theme="dark"] {
   color-scheme: dark;
-  --paper: #0b0d10;
-  --paper-2: #12151a;
+  --paper: #111317;
+  --paper-2: #1a1e24;
   --ink: #e5e9f0;
   --ink-soft: #949fae;
-  --rule: #232832;
-  --rule-soft: #181c23;
+  --rule: #2b313c;
+  --rule-soft: #1f242d;
   --accent: #76a7dc;
   --card-shadow: 0 24px 70px -34px rgba(0, 0, 0, .9);
 }
@@ -192,11 +192,6 @@ code, kbd, samp { font-family: var(--mono); }
 :root[data-theme="dark"] .login-mark img,
 :root[data-theme="dark"] .brand-mark img { filter: invert(1) brightness(1.15); }
 
-.login-kicker {
-  margin: 0 0 .35rem;
-  font-family: var(--mono); font-size: .66rem;
-  letter-spacing: .22em; color: var(--ink-soft);
-}
 .login-title {
   margin: 0 0 .55rem;
   font-size: clamp(1.7rem, 4.6vw, 2.05rem);
@@ -305,11 +300,6 @@ code, kbd, samp { font-family: var(--mono); }
 }
 .login-back:hover { color: var(--accent); }
 .login-bottom .login-link { margin-top: 0; }
-.login-foot {
-  margin: 1.15rem 0 0;
-  font-family: var(--mono); font-size: .62rem;
-  letter-spacing: .12em; color: color-mix(in srgb, var(--ink-soft) 75%, transparent);
-}
 
 /* ============================================================
    工作台外壳
@@ -387,21 +377,25 @@ code, kbd, samp { font-family: var(--mono); }
 :root[data-theme="dark"] .theme-toggle::before { content: "☀"; }
 .theme-toggle:hover { color: var(--ink); border-bottom-color: var(--rule); }
 
-/* 极简配色开关：与前台一致，直接显示当前纸色名（暖纸/青瓷/冷白） */
+/* 极简小色点：与前台一致，无背景无边框，只画 9px 圆点 */
 .palette-toggle {
   display: inline-flex; align-items: center; justify-content: center;
-  font-family: inherit; font-size: .8rem; line-height: 1;
-  letter-spacing: .04em;
-  color: var(--ink-soft); background: none; border: 0;
-  padding: 0 0 3px; cursor: pointer; border-bottom: 1px solid transparent;
-  transition: color .2s ease, border-color .2s ease;
+  align-self: center;
+  width: 1.25rem; height: 1.25rem;
+  margin: 0; padding: 0;
+  background: none; border: 0; cursor: pointer;
+  color: inherit; line-height: 1;
 }
-.palette-toggle::before { content: "暖纸"; }
-:root[data-palette="celadon"] .palette-toggle::before { content: "青瓷"; }
-:root[data-palette="slate"]   .palette-toggle::before { content: "冷白"; }
-.palette-toggle:hover { color: var(--ink); border-bottom-color: var(--rule); }
+.palette-toggle::before {
+  content: "";
+  width: 9px; height: 9px; border-radius: 50%;
+  background: var(--accent);
+  transition: transform .2s cubic-bezier(.22, 1, .36, 1);
+}
+.palette-toggle:hover::before { transform: scale(1.22); }
+.palette-toggle:focus-visible { outline-offset: 2px; border-radius: 50%; }
 @media (prefers-reduced-motion: reduce) {
-  .palette-toggle { transition: none; }
+  .palette-toggle::before { transition: none; }
 }
 .topbar-palette { min-width: 30px; height: 30px; }
 .login-theme-tools {

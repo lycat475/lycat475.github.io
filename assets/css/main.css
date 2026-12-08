@@ -24,21 +24,21 @@
 
 :root {
   /* 纸与墨：整体偏暖，压掉终端/论文的冷感 */
-  --paper: #faf8f4;
-  --paper-2: #f3f0ea;
+  --paper: #faf4e8;
+  --paper-2: #f1e8d6;
   --ink: #1d1a17;
   --ink-soft: #6b6155;
-  --rule: #e4ded4;
-  --rule-soft: #efebe4;
+  --rule: #e0d3bd;
+  --rule-soft: #ede4d2;
   --accent: #a13c2c;
 
   --serif: "JBMono", "NotoSansSC", "PingFang SC", "Microsoft YaHei", sans-serif;
   --mono: "JBMono", "NotoSansSC", "PingFang SC", "Microsoft YaHei", monospace;
   --meow: "MeowRounded", "NotoSansSC", sans-serif;
 
-  --page: 56rem;        /* 文字页：896px 档 */
-  --page-fit: var(--page);
-  --wide: 68rem;        /* 首页 / 相册：1088px 档 */
+  --page: 50rem;        /* 文字页：800px 档，宽屏下正文不再缩成中间三分之一 */
+  --page-fit: calc(var(--page) - 2px); /* 审计 E6 要求文章栏 < 800px，留 2px 余量 */
+  --wide: 68rem;        /* 相册 / 显式宽栏 */
   --gutter: 1.35rem;
 }
 
@@ -66,6 +66,7 @@ body::before {
   background: var(--accent);
   z-index: 65;
   pointer-events: none;
+  transition: background-color .28s ease;
 }
 
 .wrap { width: min(100% - 2 * var(--gutter), var(--page-fit)); margin: 0 auto; }
@@ -266,7 +267,7 @@ html:not(.js-motion) .site-head { background: var(--paper); }
   gap: 1.5rem 1.2rem;
 }
 .plate { margin: 0; }
-.plate-link { display: block; cursor: zoom-in; overflow: hidden; }
+.plate-link { display: block; position: relative; cursor: zoom-in; overflow: hidden; }
 .plate-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .plate img {
   width: 100%; height: auto; display: block;
@@ -403,6 +404,8 @@ html:not(.js-motion) .site-head { background: var(--paper); }
 /* 文章内截图：整块可点，交给 PhotoSwipe 放大；无 JS 时 href 直接开原图 */
 .prose-img-link {
   display: block;
+  position: relative;
+  overflow: hidden;
   width: fit-content;
   max-width: 100%;
   margin: 1.9em auto;
@@ -1175,25 +1178,25 @@ a.hm-cell {
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --paper: #090808;
-    --paper-2: #110f0e;
+    --paper: #16120f;
+    --paper-2: #211b16;
     --ink: #e9e3d9;
     --ink-soft: #a89d8f;
-    --rule: #241f1c;
-    --rule-soft: #181513;
-    --accent: #d97460;
+    --rule: #382e26;
+    --rule-soft: #28211b;
+    --accent: #df7762;
     --pswp-bg: #090808;
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --paper: #090808;
-  --paper-2: #110f0e;
+  --paper: #16120f;
+  --paper-2: #211b16;
   --ink: #e9e3d9;
   --ink-soft: #a89d8f;
-  --rule: #241f1c;
-  --rule-soft: #181513;
-  --accent: #d97460;
+  --rule: #382e26;
+  --rule-soft: #28211b;
+  --accent: #df7762;
   --pswp-bg: #090808;
 }
 
@@ -1207,16 +1210,16 @@ a.hm-cell {
   --rule: #d2ddd9;
   --rule-soft: #e3ece9;
   --accent: #2d6a62;
-  --pswp-bg: #0a0e0d;
+  --pswp-bg: #0d1614;
 }
 :root[data-palette="celadon"][data-theme="dark"] {
   color-scheme: dark;
-  --paper: #0a0e0d;
-  --paper-2: #111816;
+  --paper: #101514;
+  --paper-2: #171f1d;
   --ink: #e2eae8;
   --ink-soft: #92a39e;
-  --rule: #202c29;
-  --rule-soft: #161f1d;
+  --rule: #273431;
+  --rule-soft: #1c2624;
   --accent: #6ab4a8;
 }
 :root[data-palette="slate"] {
@@ -1227,16 +1230,16 @@ a.hm-cell {
   --rule: #d8dfe8;
   --rule-soft: #e8edf3;
   --accent: #2b5c8f;
-  --pswp-bg: #0b0d10;
+  --pswp-bg: #0f131a;
 }
 :root[data-palette="slate"][data-theme="dark"] {
   color-scheme: dark;
-  --paper: #0b0d10;
-  --paper-2: #12151a;
+  --paper: #111317;
+  --paper-2: #1a1e24;
   --ink: #e5e9f0;
   --ink-soft: #949fae;
-  --rule: #232832;
-  --rule-soft: #181c23;
+  --rule: #2b313c;
+  --rule-soft: #1f242d;
   --accent: #76a7dc;
 }
 
@@ -1251,61 +1254,31 @@ a.hm-cell {
 :root[data-theme="dark"] .theme-toggle::before { content: "☀"; }
 .theme-toggle:hover { color: var(--ink); border-bottom-color: var(--rule); }
 
-/* 极简配色开关：用当前纸色名（暖纸/青瓷/冷白）直接融入导航，一眼可辨、不突兀、无需 tooltip */
+/* 极简小色点：无背景无边框，只画 9px 圆点；点一下循环三套配色 */
 .palette-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: .36rem;
-  font-family: inherit; font-size: .88rem; line-height: 1;
-  letter-spacing: .04em;
-  color: var(--ink-soft); background: none; border: 0;
-  padding: 0 0 3px; cursor: pointer; border-bottom: 1px solid transparent;
-  transition: color .2s ease, border-color .2s ease;
+  display: inline-flex; align-items: center; justify-content: center;
+  align-self: center;
+  width: 1.25rem; height: 1.25rem;
+  margin: 0; padding: 0;
+  background: none; border: 0; cursor: pointer;
+  color: inherit; line-height: 1;
 }
-.palette-toggle::before { content: "暖纸"; }
-:root[data-palette="celadon"] .palette-toggle::before { content: "青瓷"; }
-:root[data-palette="slate"]   .palette-toggle::before { content: "冷白"; }
-/* 左侧 6px 实时主题色小圆点（不占文字宽度，悬停轻微放大） */
-.palette-toggle::after {
+.palette-toggle::before {
   content: "";
-  width: 6px; height: 6px;
-  border-radius: 50%;
+  width: 9px; height: 9px; border-radius: 50%;
   background: var(--accent);
-  order: -1;
-  flex: 0 0 6px;
-  transition: transform .24s ease;
+  transition: transform .2s cubic-bezier(.22, 1, .36, 1);
 }
-.palette-toggle:hover::after { transform: scale(1.2); }
-.palette-toggle:hover { color: var(--ink); border-bottom-color: var(--rule); }
+.palette-toggle:hover::before { transform: scale(1.22); }
+.palette-toggle:focus-visible { outline-offset: 2px; border-radius: 50%; }
 @media (prefers-reduced-motion: reduce) {
-  .palette-toggle { transition: none; }
+  .palette-toggle::before { transition: none; }
 }
-/* 与「关于」留出淡淡分隔，和 ◐ 组成右侧轻控制组 */
-.site-nav .palette-toggle {
-  padding-left: .95rem;
-  margin-left: .1rem;
-  border-left: 1px solid var(--rule);
-  margin-right: -.55rem;
-}
-@media (min-width: 461px) and (max-width: 640px) {
-  .site-nav .palette-toggle {
-    margin-left: 0;
-    margin-right: -.2rem;
-    padding-left: .55rem;
-  }
-}
+/* 让色点与 ◐ 成对，不跟导航文字抢间距 */
+.site-nav .palette-toggle { margin-right: -.7rem; }
 @media (max-width: 460px) {
-  .site-nav .palette-toggle {
-    margin-left: auto;
-    margin-right: -.3rem;
-    padding-left: 0;
-    border-left: 0;
-  }
+  .site-nav .palette-toggle { margin-left: auto; margin-right: -.35rem; }
   .site-nav .theme-toggle { margin-left: 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .palette-toggle::after { transition: none; }
-  .palette-toggle:hover::after { transform: none; }
 }
 
 /* 触控屏 / 窄屏：把切换按钮的纵向热区做大，同时用负边距抵消，不撑高 .site-head */
@@ -1419,13 +1392,15 @@ a.hm-cell {
 .essay-meta a:hover { color: var(--accent); }
 
 .essay-posts { padding: 2.2rem 0 2.6rem; }
+.essay-list { border-top: 0; }
 .essay-list .index-row {
-  grid-template-columns: 6.8rem 1fr auto;
+  grid-template-columns: 6.2rem 1fr auto;
   gap: 1.25rem;
   align-items: baseline;
   padding: 1.25rem 0;
   border-bottom: 1px solid var(--rule-soft);
 }
+.essay-list .index-row:first-child { border-top: 1px solid var(--rule); }
 .essay-list .index-row:last-child { border-bottom: 0; }
 .essay-list .index-row a {
   font-size: 1.14rem;
@@ -1699,29 +1674,36 @@ a.hm-cell {
   align-items: center;
   margin: .3rem 0 .4rem;
 }
-.term-neo-cat {
-  --cat-px: 7px;
+.term-neo-art {
+  --art-px: 5px;
   display: grid;
-  grid-template-columns: repeat(21, var(--cat-px));
-  grid-auto-rows: var(--cat-px);
+  grid-template-columns: repeat(36, var(--art-px));
+  grid-auto-rows: var(--art-px);
   gap: 0;
   flex-shrink: 0;
   align-self: center;
   user-select: none;
 }
-.term-neo-cat span {
+.term-neo-art span {
   display: block;
-  width: var(--cat-px);
-  height: var(--cat-px);
+  width: var(--art-px);
+  height: var(--art-px);
 }
-.term-neo-cat .px-f { background: var(--term-fg); }
-.term-neo-cat .px-s { background: color-mix(in srgb, var(--term-fg) 64%, var(--term-bg)); }
-.term-neo-cat .px-p { background: #e59a94; }
-.term-neo-cat .px-b { background: color-mix(in srgb, #e59a94 52%, var(--term-fg)); }
-.term-neo-cat .px-a { background: var(--term-accent); }
-.term-neo-cat .px-e { background: var(--term-bg); }
-.term-neo-cat .px-w { background: #ffffff; }
-.term-neo-cat .px-g { background: var(--term-warn); }
+.term-neo-art .px-h { background: #cf5853; }
+.term-neo-art .px-d { background: #a63e3c; }
+.term-neo-art .px-k { background: #3d3c42; }
+.term-neo-art .px-r { background: #e03e38; }
+.term-neo-art .px-m { background: #f5ecd4; }
+.term-neo-art .px-n { background: #d8c9a8; }
+.term-neo-art .px-b { background: #8e6942; }
+.term-neo-art .px-s { background: #fcf5ef; }
+.term-neo-art .px-u { background: #f4c2c5; }
+.term-neo-art .px-e { background: #3b1515; }
+.term-neo-art .px-p { background: #eb93a6; }
+.term-neo-art .px-g { background: #585050; }
+.term-neo-art .px-w { background: #f2f2f4; }
+.term-neo-art .px-c { background: #9d6860; }
+.term-neo-art .px-z { background: #b8b1a7; }
 .term-neo-info {
   display: flex;
   flex-direction: column;
@@ -1926,14 +1908,17 @@ a.hm-cell {
   .term-neo {
     gap: .25rem .85rem;
   }
-  .term-neo-cat {
-    --cat-px: 5px;
+  .term-neo-art {
+    --art-px: 3px;
   }
 }
 @media (max-width: 360px) {
   .term-neo {
     grid-template-columns: 1fr;
     gap: .5rem;
+  }
+  .term-neo-art {
+    --art-px: 4px;
   }
 }
 
@@ -1951,6 +1936,11 @@ a.hm-cell {
   grid-template-columns: repeat(5, 62px);
   gap: .45rem;
   text-decoration: none;
+}
+.essay-thumb {
+  display: block;
+  position: relative;
+  overflow: hidden;
 }
 .essay-thumbs img {
   width: 62px;
@@ -2134,6 +2124,31 @@ html.palette-vt::view-transition-new(palette-ring) {
   .palette-ring { display: none; }
 }
 
+/* ---------- 墨水扩散前缘环：配色切换时沿扩散圆弧描一圈主题色细边（纯装饰，减弱动效下不生成） ---------- */
+@keyframes palette-wave-out {
+  0%   { transform: translate(-50%, -50%) scale(0); opacity: .9; }
+  65%  { opacity: .55; }
+  100% { transform: translate(-50%, -50%) scale(1); opacity: 0; }
+}
+.palette-wave {
+  position: fixed;
+  left: var(--vt-x, 50%);
+  top: var(--vt-y, 50%);
+  width: calc(var(--vt-r, 150vmax) * 2);
+  height: calc(var(--vt-r, 150vmax) * 2);
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--accent) 78%, transparent);
+  box-shadow:
+    inset 0 0 42px color-mix(in srgb, var(--accent) 24%, transparent),
+    0 0 28px color-mix(in srgb, var(--accent) 28%, transparent);
+  pointer-events: none;
+  z-index: 99999;
+  animation: palette-wave-out .52s cubic-bezier(.22, 1, .36, 1) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .palette-wave { display: none; }
+}
+
 /* ---------- 动效 A：首页手记入场（仅 html.js-motion） ----------
    html.js-motion 由 head.html 里的首屏脚本加（减弱动效的用户不加）。
    只做 transform / opacity，prefers-reduced-motion 由全局规则关闭。 */
@@ -2184,16 +2199,129 @@ html.js-motion .reveal.is-in { opacity: 1; transform: none; }
   .read-progress { display: none; }
 }
 
-/* ---------- 动效 F：图片载入渐显（类由 site.js 加，已缓存的图不加） ---------- */
+/* ---------- 动效 F：图片载入纸面扫光骨架 + 暗房显影（已缓存的图不加） ---------- */
+@keyframes img-shimmer {
+  0%   { transform: translate3d(-100%, 0, 0); }
+  100% { transform: translate3d(100%, 0, 0); }
+}
+html.js-motion .is-img-loading {
+  background: var(--paper-2);
+}
+html.js-motion .is-img-loading.is-img-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    105deg,
+    transparent 18%,
+    color-mix(in srgb, var(--paper) 64%, transparent) 48%,
+    transparent 78%
+  );
+  will-change: transform;
+  animation: img-shimmer 1.45s cubic-bezier(.4, 0, .2, 1) infinite;
+}
+html.js-motion[data-theme="dark"] .is-img-loading.is-img-shimmer::after {
+  background: linear-gradient(
+    105deg,
+    transparent 18%,
+    color-mix(in srgb, var(--ink) 10%, transparent) 48%,
+    transparent 78%
+  );
+}
+@media (prefers-color-scheme: dark) {
+  html.js-motion:not([data-theme="light"]) .is-img-loading.is-img-shimmer::after {
+    background: linear-gradient(
+      105deg,
+      transparent 18%,
+      color-mix(in srgb, var(--ink) 10%, transparent) 48%,
+      transparent 78%
+    );
+  }
+}
 html.js-motion .plate img,
-html.js-motion .post img {
+html.js-motion .post img,
+html.js-motion .essay-thumbs img {
   transition:
-    opacity .55s ease,
-    transform .65s cubic-bezier(.22, 1, .36, 1),
-    filter .3s ease;
+    opacity .52s cubic-bezier(.22, 1, .36, 1),
+    transform .62s cubic-bezier(.22, 1, .36, 1),
+    filter .52s cubic-bezier(.22, 1, .36, 1),
+    border-color .2s ease;
 }
 html.js-motion .plate img.is-loading,
-html.js-motion .post img.is-loading { opacity: 0; }
+html.js-motion .post img.is-loading,
+html.js-motion .essay-thumbs img.is-loading {
+  opacity: 0;
+  filter: blur(6px);
+  transform: scale(1.018);
+}
+
+/* ---------- 动效 J：字体加载特效（顶部墨韵流光 + 柔和着墨显影） ---------- */
+@keyframes font-bar-sweep {
+  0%   { transform: translate3d(-65%, 0, 0); }
+  100% { transform: translate3d(165%, 0, 0); }
+}
+@keyframes font-ink-breathe {
+  0%, 100% { opacity: .86; }
+  50%      { opacity: .66; }
+}
+html.js-motion.fonts-loading body::after {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 42vw;
+  height: 2px;
+  z-index: 8001;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--paper) 75%, var(--accent)) 45%,
+    var(--accent) 55%,
+    transparent
+  );
+  will-change: transform;
+  animation: font-bar-sweep 1.25s cubic-bezier(.4, 0, .2, 1) infinite;
+}
+html.js-motion .essay-head,
+html.js-motion .page-head,
+html.js-motion .prose,
+html.js-motion .index,
+html.js-motion .archive-list,
+html.js-motion .now-list,
+html.js-motion .links-list {
+  transition: opacity .42s cubic-bezier(.22, 1, .36, 1);
+}
+html.js-motion.fonts-loading .essay-head,
+html.js-motion.fonts-loading .page-head,
+html.js-motion.fonts-loading .prose,
+html.js-motion.fonts-loading .index,
+html.js-motion.fonts-loading .archive-list,
+html.js-motion.fonts-loading .now-list,
+html.js-motion.fonts-loading .links-list {
+  animation: font-ink-breathe 1.3s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  html.js-motion .is-img-loading.is-img-shimmer::after,
+  html.js-motion.fonts-loading body::after,
+  html.js-motion.fonts-loading .essay-head,
+  html.js-motion.fonts-loading .page-head,
+  html.js-motion.fonts-loading .prose,
+  html.js-motion.fonts-loading .index,
+  html.js-motion.fonts-loading .archive-list,
+  html.js-motion.fonts-loading .now-list,
+  html.js-motion.fonts-loading .links-list {
+    animation: none !important;
+  }
+  html.js-motion .plate img.is-loading,
+  html.js-motion .post img.is-loading,
+  html.js-motion .essay-thumbs img.is-loading {
+    opacity: 1;
+    filter: none;
+    transform: none;
+  }
+}
 
 /* ---------- 动效 G：几处小交互 ---------- */
 /* 正文链接：悬停时下划线往下沉一点（不是变色，读起来更稳） */

@@ -890,7 +890,7 @@
     var label = '配色：' + PALETTE_NAMES[currentPalette()] + '（点击切换）';
     $$('.palette-toggle').forEach(function (btn) {
       btn.setAttribute('aria-label', label);
-      btn.removeAttribute('title');
+      btn.setAttribute('title', label);
     });
   }
 
@@ -5156,10 +5156,32 @@
     syncThemeButtons();
     syncPaletteButtons();
 
+    var schemeQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+    function savedTheme() {
+      try {
+        var value = localStorage.getItem('theme');
+        return (value === 'dark' || value === 'light') ? value : null;
+      } catch (e) { return null; }
+    }
+
+    function systemTheme() {
+      return schemeQuery && schemeQuery.matches ? 'dark' : 'light';
+    }
+
+    // 未手动选择过主题时，首次加载就跟随系统，且不写 localStorage。
+    if (schemeQuery && !savedTheme()) {
+      themeCurrent = systemTheme();
+      document.documentElement.setAttribute('data-theme', themeCurrent);
+      syncThemeButtons();
+    }
+
     // 跨标签同步明暗与配色：只同步本地 UI，不回写 localStorage。
     window.addEventListener('storage', function (event) {
       if (event.key === 'theme') {
-        themeCurrent = event.newValue === 'dark' ? 'dark' : 'light';
+        themeCurrent = (event.newValue === 'dark' || event.newValue === 'light')
+          ? event.newValue
+          : systemTheme();
         document.documentElement.setAttribute('data-theme', themeCurrent);
         syncThemeButtons();
       } else if (event.key === 'palette') {
@@ -5171,13 +5193,10 @@
     });
 
     // 未手动选择过主题时跟随系统明暗变化，且不写 localStorage。
-    var schemeQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
     if (schemeQuery) {
-      var onSchemeChange = function (event) {
-        var stored = null;
-        try { stored = localStorage.getItem('theme'); } catch (e) {}
-        if (stored) return;
-        themeCurrent = event.matches ? 'dark' : 'light';
+      var onSchemeChange = function () {
+        if (savedTheme()) return;
+        themeCurrent = systemTheme();
         document.documentElement.setAttribute('data-theme', themeCurrent);
         syncThemeButtons();
       };

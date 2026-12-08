@@ -16,6 +16,13 @@
     }
     if (!window.matchMedia || !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       document.documentElement.classList.add('js-motion');
+      // 首次访问（本会话尚未确认字体就绪）时提前挂上加载态，由 site.js 在 document.fonts.ready 时收尾
+      if (document.fonts && sessionStorage.getItem('fontsLoaded') !== '1') {
+        document.documentElement.classList.add('fonts-loading');
+        window.setTimeout(function () {
+          document.documentElement.classList.remove('fonts-loading');
+        }, 2500);
+      }
     }
   } catch (e) {}
 })();

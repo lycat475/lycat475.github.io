@@ -11,7 +11,7 @@
      注意：报头入场 / 滚动显影的 CSS 半边由 <html class="js-motion">
      统一关闭（head.html 里那行首屏脚本），这里只管 JS 这一半。 */
   var MOTION = {
-    masthead: true,     // 报头入场 + 滚动视差
+    masthead: true,     // 旧报头视差（新首页已无 .masthead，保留为安全空操作）
     stickyHead: true,   // 页头吸附 + 毛玻璃
     reveal: true,       // 相册 / 列表滚动显影
     progress: true,     // 文章页阅读进度线
@@ -54,9 +54,9 @@
 
   /* 移动端状态栏颜色跟随配色与明暗：与 CSS 的 --paper 保持一致 */
   var THEME_COLORS = {
-    warm: { light: '#faf8f4', dark: '#090808' },
-    celadon: { light: '#f4f6f5', dark: '#0a0e0d' },
-    slate: { light: '#f8f9fa', dark: '#0b0d10' }
+    warm: { light: '#faf4e8', dark: '#16120f' },
+    celadon: { light: '#f4f6f5', dark: '#101514' },
+    slate: { light: '#f8f9fa', dark: '#111317' }
   };
 
   function syncThemeColor() {
@@ -71,7 +71,7 @@
     var btns = document.querySelectorAll('.palette-toggle');
     for (var i = 0; i < btns.length; i++) {
       btns[i].setAttribute('aria-label', label);
-      btns[i].removeAttribute('title');
+      btns[i].setAttribute('title', label);
     }
   }
 
@@ -97,6 +97,30 @@
     el.className = 'palette-ring';
     el.setAttribute('aria-hidden', 'true');
     document.body.appendChild(el);
+  }
+
+  /* 水墨扩散前缘环：轻量装饰，不依赖 View Transition，连点时只保留最新一圈 */
+  function spawnPaletteWave(x, y, far) {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var old = document.querySelectorAll('.palette-wave');
+    for (var i = 0; i < old.length; i++) {
+      if (old[i].parentNode) old[i].parentNode.removeChild(old[i]);
+    }
+    var el = document.createElement('div');
+    el.className = 'palette-wave';
+    el.setAttribute('aria-hidden', 'true');
+    el.style.setProperty('--vt-x', x + 'px');
+    el.style.setProperty('--vt-y', y + 'px');
+    el.style.setProperty('--vt-r', Math.ceil(far) + 'px');
+    var removed = false;
+    var cleanup = function () {
+      if (removed) return;
+      removed = true;
+      if (el.parentNode) el.parentNode.removeChild(el);
+    };
+    el.addEventListener('animationend', cleanup);
+    document.body.appendChild(el);
+    setTimeout(cleanup, 600);
   }
 
   document.addEventListener('click', function (e) {
@@ -175,23 +199,27 @@
     paletteCurrent = next;
     var reduceVT = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+    // 圆心 = 按钮中心；半径 = 到视口最远角的距离
+    var r = btn.getBoundingClientRect();
+    var x = r.left + r.width / 2;
+    var y = r.top + r.height / 2;
+    var far = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+
     if (!document.startViewTransition || reduceVT) {
       root.classList.remove('theme-vt');
       root.classList.remove('palette-vt');
       removePaletteRing();
       applyPalette(next);
+      spawnPaletteWave(x, y, far);
       return;
     }
 
-    var r = btn.getBoundingClientRect();
-    var x = r.left + r.width / 2;
-    var y = r.top + r.height / 2;
-    var far = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
     root.style.setProperty('--vt-x', x + 'px');
     root.style.setProperty('--vt-y', y + 'px');
     root.style.setProperty('--vt-r', Math.ceil(far) + 'px');
     // 256px 贴图峰值半径 = 128 * 0.965 ≈ 123.5px，纯 GPU transform 缩放与 clip-path 圆弧同帧对齐
     root.style.setProperty('--vt-scale', (far / 123.5).toFixed(4));
+    spawnPaletteWave(x, y, far);
 
     var token = ++vtToken;
     removePaletteRing();
@@ -397,17 +425,54 @@
     });
   }
 
-  /* ---------- 图片载入渐显（已缓存的图不参与，避免闪一下） ---------- */
+  /* ---------- 图片载入特效：视口纸面扫光骨架 + 暗房显影（已缓存的图不参与，避免闪一下） ---------- */
+  var imgIo = null;
   function initImageFade() {
+    if (imgIo) { imgIo.disconnect(); imgIo = null; }
     if (!motion('imageFade')) return;
-    document.querySelectorAll('.plate img, .post img').forEach(function (img) {
+    var imgs = document.querySelectorAll('.plate img, .post img, .essay-thumbs img');
+    if (!imgs.length) return;
+
+    if ('IntersectionObserver' in window) {
+      imgIo = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          var el = entry.target;
+          if (!el.classList.contains('is-img-loading')) {
+            if (imgIo) imgIo.unobserve(el);
+            return;
+          }
+          el.classList.toggle('is-img-shimmer', entry.isIntersecting);
+        });
+      }, { rootMargin: '80px 0px' });
+    }
+
+    imgs.forEach(function (img) {
       if (img.dataset.fadeReady) return;
       img.dataset.fadeReady = '1';
-      if (img.complete && img.naturalWidth) return;   // 已经画出来了，别动
+      var frame = img.closest ? img.closest('.plate-link, .prose-img-link, .essay-thumb') : null;
+      if (img.complete && img.naturalWidth) {
+        if (frame) frame.classList.remove('is-img-loading', 'is-img-shimmer');
+        return;   // 已经画出来了，别动
+      }
       img.classList.add('is-loading');
-      var done = function () { img.classList.remove('is-loading'); };
+      if (frame) {
+        frame.classList.add('is-img-loading');
+        if (imgIo) imgIo.observe(frame);
+        else frame.classList.add('is-img-shimmer');
+      }
+      var finished = false;
+      var done = function () {
+        if (finished) return;
+        finished = true;
+        img.classList.remove('is-loading');
+        if (frame) {
+          frame.classList.remove('is-img-loading', 'is-img-shimmer');
+          if (imgIo) imgIo.unobserve(frame);
+        }
+      };
       img.addEventListener('load', done, { once: true });
       img.addEventListener('error', done, { once: true });
+      if (img.complete && img.naturalWidth) done();
     });
   }
 
@@ -618,8 +683,8 @@
     }
   }
 
-  /* 宽窄版式跟着换页走：模板里首页/相册是宽栏（body.wide），文章/关于是窄栏。
-     swup 只替换 #swup 里面的内容，不会更新 <body> 的属性，所以从首页点进文章
+  /* 宽窄版式跟着换页走：模板里相册是宽栏（body.wide），首页/文章/关于是窄栏。
+     swup 只替换 #swup 里面的内容，不会更新 <body> 的属性，所以从相册点进文章
      还是宽栏，一刷新才变窄（反过来，文章点相册会被挤窄）。标记放在 main[data-wide]
      —— 它是被替换的内容的一部分，换完读一眼就知道该宽还是该窄。 */
   function syncBodyClass() {
@@ -832,7 +897,7 @@
 
     var cwd = '~';
     var HIST_KEY = 'term-history';
-    var HIST_MAX = 50;
+    var HIST_MAX = 30;
     var history = [];
     var histIdx = -1;
     var histDraft = '';
@@ -1106,18 +1171,19 @@
         else if (!pathArg) pathArg = tok;
       }
 
-      if (!pathArg) { listDir(cwd, flags); return; }
+      if (!pathArg) { listDir(cwd, flags); return true; }
 
       var dir = normalizeDir(pathArg, cwd);
-      if (dir) { listDir(dir, flags); return; }
+      if (dir) { listDir(dir, flags); return true; }
 
       var leaf = pathArg.replace(/^~?\//, '').replace(/^\.\//, '').replace(/\/+$/, '');
       if (TERM_ROOT_FILES.indexOf(leaf) !== -1) {
         printFile(leaf, flags.indexOf('l') !== -1);
-        return;
+        return true;
       }
 
       appendLine('ls: cannot access \'' + pathArg + '\': No such file or directory', 'is-muted');
+      return false;
     }
 
     function doCd(raw) {
@@ -1125,10 +1191,11 @@
       var next = normalizeDir(target || '~', cwd);
       if (!next) {
         appendLine('cd: no such file or directory: ' + (target || '~'), 'is-muted');
-        return;
+        return false;
       }
       cwd = next;
       syncPath();
+      return true;
     }
 
     function articleAt(key) {
@@ -1318,34 +1385,45 @@
       return row;
     }
 
-    var NEO_CAT_PIXELS = [
-      '..ff.......ff........',
-      '.fpff.....ffpf.......',
-      '.fppfffffffppf.......',
-      '.fffffsfsfffff.......',
-      '.fffffsfsfffff.......',
-      'fffffffffffffff......',
-      'fffwefffffwefff......',
-      'fffeefffffeefff......',
-      'ffbffffpffffbff..ff..',
-      '.fffffffffffff..ffsf.',
-      '..aaaaagaaaaa....sff.',
-      '..fffffgfffff.....ff.',
-      '.sfffffffffff.....ff.',
-      '.sffffffffffff...sff.',
-      '.ssffffsffffff..sff..',
-      '.ssffffsffffff.sff...',
-      '..sffffsffffffsff....',
-      '...ffff.ffffss.......'
+    var NEO_ART_PIXELS = [
+      '.............rrrr....kkk..rrrrrr....',
+      '..............rr.mmmm.kkr......rr...',
+      '.............mmmmmmmmmmkr....rrrr...',
+      '...........mmmmmmmmmmmmnmmrrrr......',
+      '.zz.......mmmnmmmmmnmmmmmmmnm.......',
+      'z..z.....mmmnmmmmmnmmmmbmmmmmm......',
+      '.zz.....mmmhhhhhhhhhhmbbbmmnmm......',
+      '........mhhhhhhhhhhhhhbbbmmnmm......',
+      '...z...hhhhhhhhhhhhhhhhhbbmmnm......',
+      '..z.z..hhhhhhhhhhhhhhhhhhhmmnm......',
+      '...z..hhhhhhhhhhhhhhhhhhhhhmmm......',
+      '.....hhhhhhhhdhhhhhhhhhhhhhhm.......',
+      '....zhhhhhhsshhhhhhhhhhhhhhhd.......',
+      '.....hhhhhssshhhhhhshhhhhhhhh.......',
+      '.....hhhhsssshhhhhhssshhhhhhh.......',
+      '.....hhhhssssshhhhssssshhhhhh.......',
+      '.....hhhhseeeeshhsseeeehhhhhh.......',
+      '.....hhhhsssssssssssssshhhhhhh......',
+      '.....hhhhsuussssssssuushhhhhhh......',
+      '......hhhsssssssssssssshhhhhhh......',
+      '......hhhsssssppppssssshhhhhhh......',
+      '......hhhsssssssspssssshhhhhhh......',
+      '.......hhhhssssssssssshhhhhhh.......',
+      '.......hhhhhhhssggggghhhhhhhh.......',
+      '.......hhhhhwwggggggwwhhhhhhh.......',
+      '.......hhhhhwwgggggwwwhhhhhhh.......',
+      '.......hhhhcwwgggggwwchhhhhh........',
+      '......dhhhhccwwgggwwccchhhhd........',
+      '......chhhhccwwwgwwwccchhhhcc.......'
     ];
 
-    function buildNeoCat() {
+    function buildNeoArt() {
       var art = document.createElement('div');
-      art.className = 'term-neo-cat';
+      art.className = 'term-neo-art';
       art.setAttribute('role', 'img');
-      art.setAttribute('aria-label', 'lycat475 像素小猫');
-      for (var r = 0; r < NEO_CAT_PIXELS.length; r++) {
-        var row = NEO_CAT_PIXELS[r];
+      art.setAttribute('aria-label', 'lycat475 像素头像');
+      for (var r = 0; r < NEO_ART_PIXELS.length; r++) {
+        var row = NEO_ART_PIXELS[r];
         for (var c = 0; c < row.length; c++) {
           var ch = row.charAt(c);
           var px = document.createElement('span');
@@ -1360,13 +1438,13 @@
       var neo = document.createElement('div');
       neo.className = 'term-neo';
 
-      neo.appendChild(buildNeoCat());
+      neo.appendChild(buildNeoArt());
 
       var info = document.createElement('div');
       info.className = 'term-neo-info';
 
       var head = document.createElement('p');
-      head.className = 'term-neo-row';
+      head.className = 'term-neo-row is-accent';
       var user = document.createElement('span');
       user.className = 'term-neo-key';
       user.textContent = 'lycat475@blog';
@@ -1374,7 +1452,7 @@
       info.appendChild(head);
 
       info.appendChild(neoRow('OS', 'Hugo Static'));
-      info.appendChild(neoRow('Theme', (PALETTE_EN[currentPalette()] || 'Terracotta') + ' / ' + (themeCurrent === 'dark' ? 'Dark' : 'Light')));
+      info.appendChild(neoRow('Theme', (PALETTE_NAMES[currentPalette()] || '暖纸·砖红') + ' / ' + (themeCurrent === 'dark' ? '暗色' : '亮色')));
       info.appendChild(neoRow('Shell', 'zsh (web)'));
       info.appendChild(neoRow('Posts', termPad2(countPosts())));
       info.appendChild(neoRow('Photos', termPad2(countPhotos())));
@@ -1750,15 +1828,15 @@
           break;
 
         case 'ls':
-          printLs(rest, '');
+          ok = printLs(rest, '');
           break;
 
         case 'll':
-          printLs(rest, 'la');
+          ok = printLs(rest, 'la');
           break;
 
         case 'cd':
-          doCd(rest);
+          ok = doCd(rest);
           break;
 
         case 'pwd':
@@ -2049,9 +2127,16 @@
 
     function complete() {
       var val = input.value;
-      var pipe = val.lastIndexOf('|');
-      var base = pipe === -1 ? '' : val.slice(0, pipe + 1);
-      var scope = pipe === -1 ? val : val.slice(pipe + 1);
+      var lastPipe = val.lastIndexOf('|');
+      var lastAnd = val.lastIndexOf('&&');
+      var cutPos = lastPipe > lastAnd ? lastPipe : lastAnd;
+      var inPipe = lastPipe !== -1 && lastPipe === cutPos;
+      var base = '';
+      var scope = val;
+      if (cutPos !== -1) {
+        base = val.slice(0, cutPos + (inPipe ? 1 : 2));
+        scope = val.slice(cutPos + (inPipe ? 1 : 2));
+      }
       var leadMatch = scope.match(/^\s*/);
       var lead = leadMatch ? leadMatch[0] : '';
       var body = scope.slice(lead.length);
@@ -2062,12 +2147,12 @@
       var pool = [];
 
       if (cut === -1) {
-        pool = pipe === -1 ? TERM_COMMANDS : TERM_PIPE_COMMANDS;
+        pool = inPipe ? TERM_PIPE_COMMANDS : TERM_COMMANDS;
       } else {
         head = prefix + body.slice(0, cut + 1);
         frag = body.slice(cut + 1);
         var cmd = body.slice(0, body.indexOf(' ')).toLowerCase();
-        if (pipe !== -1) {
+        if (inPipe) {
           pool = (frag.charAt(0) === '-' && (cmd === 'base64' || cmd === 'hex' || cmd === 'xxd' || cmd === 'url' || cmd === 'bin'))
             ? ['-d', '--decode']
             : [];
@@ -2077,7 +2162,11 @@
           if (cwd === '~/posts') {
             var list = listPosts();
             pool = [];
-            for (var n = 1; n <= list.length; n++) pool.push(String(n));
+            for (var n = 1; n <= list.length; n++) {
+              pool.push(String(n));
+              var title = String((list[n - 1] || {}).title || '');
+              if (title) pool.push(title);
+            }
           } else {
             pool = TERM_ROOT_FILES;
           }
@@ -2098,6 +2187,18 @@
         if (cand.toLowerCase().indexOf(low) === 0 && cand !== frag) matches.push(cand);
       }
       if (!matches.length) return;
+
+      /* 管道里优先补解码型过滤器：cat .flag | bas<Tab> → base64 -d */
+      if (inPipe && cut === -1 && frag.length >= 3) {
+        for (var m = 0; m < matches.length; m++) {
+          if (/^(?:base64|hex|xxd|url|bin)\s+(?:-d|--decode)$/i.test(matches[m])) {
+            input.value = head + matches[m];
+            caretEnd();
+            tabSession = null;
+            return;
+          }
+        }
+      }
 
       if (tabSession && tabSession.head === head && val.slice(0, head.length) === head) {
         if (!tabSession.printed) {
@@ -2340,13 +2441,22 @@
       });
     }
 
+    /* 快捷指令：底部 chip 与标题栏 clear 按钮（若模板存在） */
+    var chips = term.querySelectorAll('.term-chip[data-cmd], .term-clear-btn[data-cmd]');
+    for (var c = 0; c < chips.length; c++) {
+      chips[c].addEventListener('click', function () {
+        run(this.getAttribute('data-cmd') || '');
+        try { input.focus({ preventScroll: true }); } catch (err) { input.focus(); }
+      });
+    }
+
     syncPath();
     syncTermSize();
     termResizeHandler = syncTermSize;
     window.addEventListener('resize', termResizeHandler);
     var bootTime = new Date();
     appendLine('Last login: ' + stamp(bootTime) + ' on ttys001', 'is-muted');
-    appendLine('输入 help 查看可用指令', 'is-muted');
+    appendLine('lycat475.com · ' + countPosts() + ' posts · ' + countPhotos() + ' photos — 输入 help 或 ls -la 开始探索', 'is-muted');
     scrollBottom();
   }
 
@@ -2444,7 +2554,63 @@
     onScroll();          // 立即按当前滚动位置摆好视差/吸附/进度
   }
 
+  /* ---------- 字体加载特效（顶部墨韵流光 + 柔和着墨显影） ---------- */
+  function initFontLoading() {
+    var root = document.documentElement;
+    if (!document.fonts || !root.classList.contains('js-motion')) {
+      root.classList.remove('fonts-loading');
+      return;
+    }
+    var guardTimer = null;
+    function hasLoadingFace() {
+      if (document.fonts.status === 'loading') return true;
+      var loading = false;
+      if (document.fonts.forEach) {
+        document.fonts.forEach(function (face) {
+          if (face.status === 'loading') loading = true;
+        });
+      }
+      return loading;
+    }
+    function startLoading() {
+      root.classList.add('fonts-loading');
+      clearTimeout(guardTimer);
+      guardTimer = window.setTimeout(finish, 2500);
+    }
+    function finish() {
+      clearTimeout(guardTimer);
+      root.classList.remove('fonts-loading');
+      root.classList.add('fonts-ready');
+      try { sessionStorage.setItem('fontsLoaded', '1'); } catch (e) {}
+      ensureHeadGlass();
+    }
+    function settle() {
+      if (hasLoadingFace()) {
+        startLoading();
+        if (document.fonts.ready && document.fonts.ready.then) {
+          document.fonts.ready.then(function () {
+            if (!hasLoadingFace()) finish();
+          }, finish);
+        }
+      } else {
+        finish();
+      }
+    }
+    if (document.fonts.addEventListener) {
+      document.fonts.addEventListener('loading', startLoading);
+      document.fonts.addEventListener('loadingdone', function () {
+        if (!hasLoadingFace()) finish();
+      });
+      document.fonts.addEventListener('loadingerror', function () {
+        if (!hasLoadingFace()) finish();
+      });
+    }
+    // 等首帧排版触发 @font-face 请求后再判定是否已从缓存就绪
+    window.requestAnimationFrame(settle);
+  }
+
   /* ---------- 启动 ---------- */
+  initFontLoading();
   window.addEventListener('scroll', onScroll, { passive: true });
   window.addEventListener('resize', function () { ensureHeadGlass(); syncTocOpen(); onScroll(); });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(ensureHeadGlass);
@@ -2459,8 +2625,11 @@
     }
     if (window.SwupScrollPlugin) {
       plugins.push(new window.SwupScrollPlugin({
-        // scroll-umd.js 会自动读取目标元素的 CSS scroll-margin-top，此处保持 0 避免双重偏移
-        offset: 0,
+        // 锚点偏移 = 吸顶页头高度 + 16px 呼吸位，保证标题完整露在页头下方
+        offset: function () {
+          var h = document.querySelector('.site-head');
+          return (h ? Math.round(h.getBoundingClientRect().height) : 80) + 16;
+        },
         // 跨页链接（上一篇/下一篇）瞬间回顶；同页锚点仍按减弱动效决定是否平滑
         animateScroll: {
           betweenPages: false,

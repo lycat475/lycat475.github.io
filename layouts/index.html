@@ -157,7 +157,7 @@
   <a class="essay-thumbs" href="{{ "/gallery/" | relURL }}" aria-label="查看相册">
     {{ range $featured }}
       {{ $t := .Fill "186x126 Center webp q75" }}
-      <img src="{{ $t.RelPermalink }}" alt="" width="62" height="42" loading="lazy" decoding="async">
+      <span class="essay-thumb"><img src="{{ $t.RelPermalink }}" alt="" width="62" height="42" loading="lazy" decoding="async"></span>
     {{ end }}
   </a>
 </section>
