@@ -384,8 +384,19 @@
       }
     }, { rootMargin: '0px 0px -6% 0px', threshold: 0.01 });
 
+    var fontBusy = document.documentElement.classList.contains('fonts-loading') ||
+      document.documentElement.classList.contains('fonts-fx');
+    var vh = window.innerHeight || 900;
     Array.prototype.forEach.call(nodes, function (el) {
       if (el.classList.contains('is-in')) return;
+      // 首次冷启动走字体墨迹流光时，首屏列表项不再叠加外层 .reveal 淡入位移
+      if (fontBusy && !el.closest('.gallery')) {
+        var r = el.getBoundingClientRect();
+        if (r.top < vh) {
+          el.classList.add('is-in');
+          return;
+        }
+      }
       el.classList.add('reveal');
       // 相册是 CSS 分栏排的，DOM 顺序 ≠ 视觉顺序 → 不排延迟；
       // 单列列表按行号错峰，最多 8 档
@@ -2582,6 +2593,12 @@
         if (!rect.width || !rect.height || rect.bottom < 0 || rect.top > vh) continue;
         // 同一行顶部区域（页头）共享 row 0，下方按视觉层次错峰
         var rowIdx = rect.top < 96 ? 0 : Math.min(7, marked.length);
+        // 若外层列表项挂了滚动显影 .reveal，立刻置为静止可见，避免与墨迹流光重叠
+        var rev = el.closest ? el.closest('.reveal') : null;
+        if (rev) {
+          rev.classList.remove('reveal');
+          rev.classList.add('is-in');
+        }
         el.classList.add('fl-line', 'is-wait');
         el.style.setProperty('--fl-row', String(rowIdx));
         marked.push(el);
@@ -2599,7 +2616,7 @@
     function startLineEffect() {
       if (closed || active) return;
       active = true;
-      root.classList.add('fonts-loading');
+      root.classList.add('fonts-loading', 'fonts-fx');
       markVisibleLines();
       clearTimeout(guardTimer);
       guardTimer = window.setTimeout(finish, 2400);
@@ -2690,6 +2707,7 @@
       plugins: plugins
     });
     swup.hooks.on('page:view', function (visit) {
+      document.documentElement.classList.remove('fonts-fx');
       syncHead(visit);
       enhance();
       var main = document.getElementById('main');

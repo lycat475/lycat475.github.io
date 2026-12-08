@@ -2147,20 +2147,20 @@ html.palette-vt::view-transition-new(palette-ring) {
   .palette-ring { display: none; }
 }
 
-/* ---------- 动效 A：首页手记入场（仅 html.js-motion） ----------
+/* ---------- 动效 A：首页手记入场（仅 html.js-motion；走字体流光显影时互斥不重叠） ----------
    html.js-motion 由 head.html 里的首屏脚本加（减弱动效的用户不加）。
    只做 transform / opacity，prefers-reduced-motion 由全局规则关闭。 */
 @keyframes essay-in {
   from { opacity: 0; transform: translateY(8px); }
   to   { opacity: 1; transform: none; }
 }
-html.js-motion .essay-head > * {
+html.js-motion:not(.fonts-loading):not(.fonts-fx) .essay-head > * {
   animation: essay-in .42s cubic-bezier(.22, 1, .36, 1) both;
 }
-html.js-motion .essay-head > :nth-child(1) { animation-delay: .02s; }
-html.js-motion .essay-head > :nth-child(2) { animation-delay: .06s; }
-html.js-motion .essay-head > :nth-child(3) { animation-delay: .1s; }
-html.js-motion .essay-head > :nth-child(4) { animation-delay: .14s; }
+html.js-motion:not(.fonts-loading):not(.fonts-fx) .essay-head > :nth-child(1) { animation-delay: .02s; }
+html.js-motion:not(.fonts-loading):not(.fonts-fx) .essay-head > :nth-child(2) { animation-delay: .06s; }
+html.js-motion:not(.fonts-loading):not(.fonts-fx) .essay-head > :nth-child(3) { animation-delay: .1s; }
+html.js-motion:not(.fonts-loading):not(.fonts-fx) .essay-head > :nth-child(4) { animation-delay: .14s; }
 
 /* ---------- 动效 C：滚动显影 + 相册悬停推近 ----------
    显影类由 site.js 的 IntersectionObserver 加；没 JS 时这些元素完全不动，
@@ -2370,12 +2370,12 @@ html.js-motion .fl-line.is-reveal {
 .prose a { transition: text-underline-offset .22s ease; }
 .prose a:hover { text-underline-offset: 5px; }
 
-/* ---------- 动效 I：页面标题像帘子一样揭开 ---------- */
+/* ---------- 动效 I：页面标题像帘子一样揭开（走字体流光显影时互斥不重叠） ---------- */
 @keyframes title-mask {
   from { clip-path: inset(0 0 108% 0); transform: translateY(.1em); }
   to   { clip-path: inset(0 0 -6% 0); transform: none; }
 }
-html.js-motion .page-head h1 {
+html.js-motion:not(.fonts-loading):not(.fonts-fx) .page-head h1 {
   animation: title-mask .78s cubic-bezier(.22, 1, .36, 1) both;
 }
 @media (prefers-reduced-motion: reduce) {
