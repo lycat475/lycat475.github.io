@@ -20,13 +20,13 @@
 }
 
 :root {
-  --paper: #faf8f4;
-  --paper-2: #f3f0ea;
-  --ink: #1d1a17;
-  --ink-soft: #6b6155;
-  --rule: #e4ded4;
-  --rule-soft: #efebe4;
-  --accent: #a13c2c;
+  --paper: #f8f9fa;
+  --paper-2: #eef1f5;
+  --ink: #181a1f;
+  --ink-soft: #5c6470;
+  --rule: #d8dfe8;
+  --rule-soft: #e8edf3;
+  --accent: #2b5c8f;
 
   --serif: "JBMono", "NotoSansSC", "PingFang SC", "Microsoft YaHei", sans-serif;
   --mono: "JBMono", "NotoSansSC", "PingFang SC", "Microsoft YaHei", monospace;
@@ -34,11 +34,33 @@
   --topbar-h: 58px;
   --sidebar-w: 260px;
   --radius: 2px;
-  --card-shadow: 0 22px 60px -38px rgba(29, 26, 23, .55);
+  --card-shadow: 0 22px 60px -38px rgba(24, 26, 31, .55);
   color-scheme: light;
 }
 
 :root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0b0d10;
+  --paper-2: #12151a;
+  --ink: #e5e9f0;
+  --ink-soft: #949fae;
+  --rule: #232832;
+  --rule-soft: #181c23;
+  --accent: #76a7dc;
+  --card-shadow: 0 24px 70px -34px rgba(0, 0, 0, .9);
+}
+
+/* 三套配色：默认冷白·石板蓝不覆写；亮色块放在暗色之后，暗色+配色用更高优先级收回 */
+:root[data-palette="warm"] {
+  --paper: #faf8f4;
+  --paper-2: #f3f0ea;
+  --ink: #1d1a17;
+  --ink-soft: #6b6155;
+  --rule: #e4ded4;
+  --rule-soft: #efebe4;
+  --accent: #a13c2c;
+}
+:root[data-palette="warm"][data-theme="dark"] {
   color-scheme: dark;
   --paper: #090808;
   --paper-2: #110f0e;
@@ -49,8 +71,6 @@
   --accent: #d97460;
   --card-shadow: 0 24px 70px -34px rgba(0, 0, 0, .9);
 }
-
-/* 三套配色：默认暖纸·砖红不覆写；亮色块放在暗色之后，暗色+配色用更高优先级收回 */
 :root[data-palette="celadon"] {
   --paper: #f4f6f5;
   --paper-2: #e9efed;
@@ -69,26 +89,6 @@
   --rule: #202c29;
   --rule-soft: #161f1d;
   --accent: #6ab4a8;
-  --card-shadow: 0 24px 70px -34px rgba(0, 0, 0, .9);
-}
-:root[data-palette="slate"] {
-  --paper: #f8f9fa;
-  --paper-2: #eef1f5;
-  --ink: #181a1f;
-  --ink-soft: #5c6470;
-  --rule: #d8dfe8;
-  --rule-soft: #e8edf3;
-  --accent: #2b5c8f;
-}
-:root[data-palette="slate"][data-theme="dark"] {
-  color-scheme: dark;
-  --paper: #0b0d10;
-  --paper-2: #12151a;
-  --ink: #e5e9f0;
-  --ink-soft: #949fae;
-  --rule: #232832;
-  --rule-soft: #181c23;
-  --accent: #76a7dc;
   --card-shadow: 0 24px 70px -34px rgba(0, 0, 0, .9);
 }
 
@@ -396,9 +396,9 @@ code, kbd, samp { font-family: var(--mono); }
   padding: 0 0 3px; cursor: pointer; border-bottom: 1px solid transparent;
   transition: color .2s ease, border-color .2s ease;
 }
-.palette-toggle::before { content: "暖纸"; }
+.palette-toggle::before { content: "冷白"; }
+:root[data-palette="warm"]    .palette-toggle::before { content: "暖纸"; }
 :root[data-palette="celadon"] .palette-toggle::before { content: "青瓷"; }
-:root[data-palette="slate"]   .palette-toggle::before { content: "冷白"; }
 .palette-toggle:hover { color: var(--ink); border-bottom-color: var(--rule); }
 @media (prefers-reduced-motion: reduce) {
   .palette-toggle { transition: none; }

@@ -41,26 +41,26 @@
     syncThemeColor();
   }
 
-  /* ---------- 配色切换：暖纸·砖红 → 素宣·青瓷 → 冷白·石板蓝 ---------- */
-  var PALETTE_ORDER = ['warm', 'celadon', 'slate'];
-  var PALETTE_NAMES = { warm: '暖纸·砖红', celadon: '素宣·青瓷', slate: '冷白·石板蓝' };
-  var PALETTE_EN = { warm: 'Terracotta', celadon: 'Celadon', slate: 'Slate Blue' };
+  /* ---------- 配色切换：冷白·石板蓝（默认）→ 暖纸·砖红 → 素宣·青瓷 ---------- */
+  var PALETTE_ORDER = ['slate', 'warm', 'celadon'];
+  var PALETTE_NAMES = { slate: '冷白·石板蓝', warm: '暖纸·砖红', celadon: '素宣·青瓷' };
+  var PALETTE_EN = { slate: 'Slate Blue', warm: 'Terracotta', celadon: 'Celadon' };
 
   function currentPalette() {
     var p = document.documentElement.getAttribute('data-palette');
-    return (p === 'celadon' || p === 'slate') ? p : 'warm';
+    return (p === 'warm' || p === 'celadon') ? p : 'slate';
   }
   var paletteCurrent = currentPalette();
 
   /* 移动端状态栏颜色跟随配色与明暗：与 CSS 的 --paper 保持一致 */
   var THEME_COLORS = {
+    slate: { light: '#f8f9fa', dark: '#0b0d10' },
     warm: { light: '#faf8f4', dark: '#090808' },
-    celadon: { light: '#f4f6f5', dark: '#0a0e0d' },
-    slate: { light: '#f8f9fa', dark: '#0b0d10' }
+    celadon: { light: '#f4f6f5', dark: '#0a0e0d' }
   };
 
   function syncThemeColor() {
-    var pair = THEME_COLORS[currentPalette()] || THEME_COLORS.warm;
+    var pair = THEME_COLORS[currentPalette()] || THEME_COLORS.slate;
     var color = document.documentElement.getAttribute('data-theme') === 'dark' ? pair.dark : pair.light;
     var metas = document.querySelectorAll('meta[name="theme-color"]');
     for (var i = 0; i < metas.length; i++) metas[i].setAttribute('content', color);
@@ -77,7 +77,7 @@
 
   function applyPalette(next) {
     paletteCurrent = next;
-    if (next === 'warm') document.documentElement.removeAttribute('data-palette');
+    if (next === 'slate') document.documentElement.removeAttribute('data-palette');
     else document.documentElement.setAttribute('data-palette', next);
     try { localStorage.setItem('palette', next); } catch (err) {}
     syncPaletteButtons();
@@ -233,9 +233,9 @@
       syncThemeButton();
       syncThemeColor();
     } else if (e.key === 'palette') {
-      var nextPalette = (e.newValue === 'celadon' || e.newValue === 'slate') ? e.newValue : 'warm';
+      var nextPalette = (e.newValue === 'warm' || e.newValue === 'celadon') ? e.newValue : 'slate';
       paletteCurrent = nextPalette;
-      if (nextPalette === 'warm') document.documentElement.removeAttribute('data-palette');
+      if (nextPalette === 'slate') document.documentElement.removeAttribute('data-palette');
       else document.documentElement.setAttribute('data-palette', nextPalette);
       syncPaletteButtons();
       syncThemeColor();
@@ -1422,7 +1422,7 @@
       info.appendChild(head);
 
       info.appendChild(neoRow('OS', 'Hugo Static'));
-      info.appendChild(neoRow('Theme', (PALETTE_EN[currentPalette()] || 'Terracotta') + ' / ' + (themeCurrent === 'dark' ? 'Dark' : 'Light')));
+      info.appendChild(neoRow('Theme', (PALETTE_EN[currentPalette()] || 'Slate Blue') + ' / ' + (themeCurrent === 'dark' ? 'Dark' : 'Light')));
       info.appendChild(neoRow('Shell', 'zsh (web)'));
       info.appendChild(neoRow('Posts', termPad2(countPosts())));
       info.appendChild(neoRow('Photos', termPad2(countPhotos())));
@@ -1889,7 +1889,7 @@
           break;
 
         case 'palette':
-          var curPalette = PALETTE_ORDER.indexOf(paletteCurrent) === -1 ? 'warm' : paletteCurrent;
+          var curPalette = PALETTE_ORDER.indexOf(paletteCurrent) === -1 ? 'slate' : paletteCurrent;
           var wantPalette = rest.toLowerCase();
           if (wantPalette === 'terracotta') wantPalette = 'warm';
           else if (wantPalette === 'slate-blue' || wantPalette === 'blue') wantPalette = 'slate';
@@ -1901,7 +1901,7 @@
             if (pbtn && nextPalette === pnext) pbtn.click();   // 恰好是下一套：走圆形扩散
             else applyPalette(nextPalette);
           }
-          appendLine('Palette: ' + (PALETTE_EN[nextPalette] || 'Terracotta'), 'is-muted');
+          appendLine('Palette: ' + (PALETTE_EN[nextPalette] || 'Slate Blue'), 'is-muted');
           break;
 
         case 'whoami':

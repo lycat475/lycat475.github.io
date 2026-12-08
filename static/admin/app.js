@@ -876,13 +876,13 @@
     syncThemeButtons();
   }
 
-  /* 三套配色：暖纸·砖红（默认）→ 素宣·青瓷 → 冷白·石板蓝 */
-  var PALETTE_ORDER = ['warm', 'celadon', 'slate'];
-  var PALETTE_NAMES = { warm: '暖纸·砖红', celadon: '素宣·青瓷', slate: '冷白·石板蓝' };
+  /* 三套配色：冷白·石板蓝（默认）→ 暖纸·砖红 → 素宣·青瓷 */
+  var PALETTE_ORDER = ['slate', 'warm', 'celadon'];
+  var PALETTE_NAMES = { slate: '冷白·石板蓝', warm: '暖纸·砖红', celadon: '素宣·青瓷' };
 
   function currentPalette() {
     var p = document.documentElement.getAttribute('data-palette');
-    return (p === 'celadon' || p === 'slate') ? p : 'warm';
+    return (p === 'warm' || p === 'celadon') ? p : 'slate';
   }
   var paletteCurrent = currentPalette();
 
@@ -896,7 +896,7 @@
 
   function applyPalette(next) {
     paletteCurrent = next;
-    if (next === 'warm') document.documentElement.removeAttribute('data-palette');
+    if (next === 'slate') document.documentElement.removeAttribute('data-palette');
     else document.documentElement.setAttribute('data-palette', next);
     try { localStorage.setItem('palette', next); } catch (e) {}
     syncPaletteButtons();
@@ -5163,8 +5163,8 @@
         document.documentElement.setAttribute('data-theme', themeCurrent);
         syncThemeButtons();
       } else if (event.key === 'palette') {
-        paletteCurrent = (event.newValue === 'celadon' || event.newValue === 'slate') ? event.newValue : 'warm';
-        if (paletteCurrent === 'warm') document.documentElement.removeAttribute('data-palette');
+        paletteCurrent = (event.newValue === 'warm' || event.newValue === 'celadon') ? event.newValue : 'slate';
+        if (paletteCurrent === 'slate') document.documentElement.removeAttribute('data-palette');
         else document.documentElement.setAttribute('data-palette', paletteCurrent);
         syncPaletteButtons();
       }

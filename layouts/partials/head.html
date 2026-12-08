@@ -2,8 +2,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ if .IsHome }}{{ site.Title }}{{ else }}{{ .Title }} · {{ site.Title }}{{ end }}</title>
 <meta name="description" content="{{ with .Description }}{{ . }}{{ else }}{{ site.Params.intro }}{{ end }}">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#faf8f4">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#090808">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f9fa">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0d10">
 {{/* Open Graph / Twitter 卡片：分享到微信、TG、X 时用的预览 */}}
 {{ $ogDesc := or .Description site.Params.intro }}
 {{ $ogTitle := cond .IsHome site.Title (printf "%s · %s" .Title site.Title) }}

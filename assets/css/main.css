@@ -23,14 +23,14 @@
 /* lycat475 — 文献极简（A 密度）+ 摄影画廊（E 密度），一套字体、一套间距 */
 
 :root {
-  /* 纸与墨：整体偏暖，压掉终端/论文的冷感 */
-  --paper: #faf8f4;
-  --paper-2: #f3f0ea;
-  --ink: #1d1a17;
-  --ink-soft: #6b6155;
-  --rule: #e4ded4;
-  --rule-soft: #efebe4;
-  --accent: #a13c2c;
+  /* 纸与墨：默认冷白·石板蓝（清透纸感） */
+  --paper: #f8f9fa;
+  --paper-2: #eef1f5;
+  --ink: #181a1f;
+  --ink-soft: #5c6470;
+  --rule: #d8dfe8;
+  --rule-soft: #e8edf3;
+  --accent: #2b5c8f;
 
   --serif: "JBMono", "NotoSansSC", "PingFang SC", "Microsoft YaHei", sans-serif;
   --mono: "JBMono", "NotoSansSC", "PingFang SC", "Microsoft YaHei", monospace;
@@ -1155,8 +1155,8 @@ a.hm-cell {
   letter-spacing: .02em;
 }
 
-/* 灯箱：暖黑底，和纸色调性一致 */
-.pswp__bg { background: var(--pswp-bg, #14110f); }
+/* 灯箱：冷黑底，和默认冷白暗色调性一致 */
+.pswp__bg { background: var(--pswp-bg, #0b0d10); }
 .pswp__counter, .pswp__button { opacity: .85; }
 
 /* 代码块复制按钮 */
@@ -1177,17 +1177,41 @@ a.hm-cell {
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --paper: #090808;
-    --paper-2: #110f0e;
-    --ink: #e9e3d9;
-    --ink-soft: #a89d8f;
-    --rule: #241f1c;
-    --rule-soft: #181513;
-    --accent: #d97460;
-    --pswp-bg: #090808;
+    --paper: #0b0d10;
+    --paper-2: #12151a;
+    --ink: #e5e9f0;
+    --ink-soft: #949fae;
+    --rule: #232832;
+    --rule-soft: #181c23;
+    --accent: #76a7dc;
+    --pswp-bg: #0b0d10;
   }
 }
 :root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0b0d10;
+  --paper-2: #12151a;
+  --ink: #e5e9f0;
+  --ink-soft: #949fae;
+  --rule: #232832;
+  --rule-soft: #181c23;
+  --accent: #76a7dc;
+  --pswp-bg: #0b0d10;
+}
+
+/* ---------- 三套配色：冷白·石板蓝（默认）→ 暖纸·砖红 → 素宣·青瓷 ---------- */
+/* 默认 slate 不覆写任何变量；亮色块放在暗色基础块之后，暗色+配色用更高优先级收回。 */
+:root[data-palette="warm"] {
+  --paper: #faf8f4;
+  --paper-2: #f3f0ea;
+  --ink: #1d1a17;
+  --ink-soft: #6b6155;
+  --rule: #e4ded4;
+  --rule-soft: #efebe4;
+  --accent: #a13c2c;
+  --pswp-bg: #090808;
+}
+:root[data-palette="warm"][data-theme="dark"] {
   color-scheme: dark;
   --paper: #090808;
   --paper-2: #110f0e;
@@ -1196,11 +1220,7 @@ a.hm-cell {
   --rule: #241f1c;
   --rule-soft: #181513;
   --accent: #d97460;
-  --pswp-bg: #090808;
 }
-
-/* ---------- 三套配色：暖纸·砖红（默认）→ 素宣·青瓷 → 冷白·石板蓝 ---------- */
-/* 默认 warm 不覆写任何变量；亮色块放在暗色基础块之后，暗色+配色用更高优先级收回。 */
 :root[data-palette="celadon"] {
   --paper: #f4f6f5;
   --paper-2: #e9efed;
@@ -1220,26 +1240,6 @@ a.hm-cell {
   --rule: #202c29;
   --rule-soft: #161f1d;
   --accent: #6ab4a8;
-}
-:root[data-palette="slate"] {
-  --paper: #f8f9fa;
-  --paper-2: #eef1f5;
-  --ink: #181a1f;
-  --ink-soft: #5c6470;
-  --rule: #d8dfe8;
-  --rule-soft: #e8edf3;
-  --accent: #2b5c8f;
-  --pswp-bg: #0b0d10;
-}
-:root[data-palette="slate"][data-theme="dark"] {
-  color-scheme: dark;
-  --paper: #0b0d10;
-  --paper-2: #12151a;
-  --ink: #e5e9f0;
-  --ink-soft: #949fae;
-  --rule: #232832;
-  --rule-soft: #181c23;
-  --accent: #76a7dc;
 }
 
 /* 切换按钮 */
@@ -1264,9 +1264,9 @@ a.hm-cell {
   padding: 0 0 3px; cursor: pointer; border-bottom: 1px solid transparent;
   transition: color .2s ease, border-color .2s ease;
 }
-.palette-toggle::before { content: "暖纸"; }
+.palette-toggle::before { content: "冷白"; }
+:root[data-palette="warm"]    .palette-toggle::before { content: "暖纸"; }
 :root[data-palette="celadon"] .palette-toggle::before { content: "青瓷"; }
-:root[data-palette="slate"]   .palette-toggle::before { content: "冷白"; }
 /* 左侧 6px 实时主题色小圆点（不占文字宽度，悬停轻微放大） */
 .palette-toggle::after {
   content: "";
@@ -1456,15 +1456,15 @@ a.hm-cell {
 
 /* ---------- 首页：纸面原生终端窗口 ---------- */
 .home-term {
-  --term-bg: #161616;
-  --term-bar: #20201f;
-  --term-border: #32312f;
-  --term-fg: #e8e1d5;
-  --term-muted: #9a9082;
-  --term-accent: #e07b67;
-  --term-path: #a9b782;
-  --term-dir: #8fb4d4;
-  --term-warn: #d4a66a;
+  --term-bg: #151618;
+  --term-bar: #1f2124;
+  --term-border: #2f333a;
+  --term-fg: #e3e8f0;
+  --term-muted: #8c97a8;
+  --term-accent: #7ab0e6;
+  --term-path: #96c291;
+  --term-dir: #8fb8e6;
+  --term-warn: #d6ae72;
   color-scheme: dark;
   margin: 1.75rem 0 0;
   border: 1px solid var(--term-border);
@@ -1478,6 +1478,17 @@ a.hm-cell {
   border-color: color-mix(in srgb, var(--term-accent) 55%, var(--term-border));
 }
 
+:root[data-palette="warm"] .home-term {
+  --term-bg: #161616;
+  --term-bar: #20201f;
+  --term-border: #32312f;
+  --term-fg: #e8e1d5;
+  --term-muted: #9a9082;
+  --term-accent: #e07b67;
+  --term-path: #a9b782;
+  --term-dir: #8fb4d4;
+  --term-warn: #d4a66a;
+}
 :root[data-palette="celadon"] .home-term {
   --term-bg: #151717;
   --term-bar: #1f2222;
@@ -1489,19 +1500,14 @@ a.hm-cell {
   --term-dir: #88b8cc;
   --term-warn: #d4b073;
 }
-:root[data-palette="slate"] .home-term {
-  --term-bg: #151618;
-  --term-bar: #1f2124;
-  --term-border: #2f333a;
-  --term-fg: #e3e8f0;
-  --term-muted: #8c97a8;
-  --term-accent: #7ab0e6;
-  --term-path: #96c291;
-  --term-dir: #8fb8e6;
-  --term-warn: #d6ae72;
-}
 
 :root[data-theme="dark"] .home-term {
+  --term-bg: #07080a;
+  --term-bar: #111316;
+  --term-border: #242830;
+  box-shadow: 0 12px 28px -8px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .05);
+}
+:root[data-palette="warm"][data-theme="dark"] .home-term {
   --term-bg: #050505;
   --term-bar: #111010;
   --term-border: #292522;
@@ -1513,14 +1519,14 @@ a.hm-cell {
   --term-border: #222a28;
   box-shadow: 0 12px 28px -8px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .05);
 }
-:root[data-palette="slate"][data-theme="dark"] .home-term {
-  --term-bg: #07080a;
-  --term-bar: #111316;
-  --term-border: #242830;
-  box-shadow: 0 12px 28px -8px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .05);
-}
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .home-term {
+    --term-bg: #07080a;
+    --term-bar: #111316;
+    --term-border: #242830;
+    box-shadow: 0 12px 28px -8px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .05);
+  }
+  :root[data-palette="warm"]:not([data-theme="light"]) .home-term {
     --term-bg: #050505;
     --term-bar: #111010;
     --term-border: #292522;
@@ -1530,11 +1536,6 @@ a.hm-cell {
     --term-bg: #070909;
     --term-bar: #111414;
     --term-border: #222a28;
-  }
-  :root[data-palette="slate"]:not([data-theme="light"]) .home-term {
-    --term-bg: #07080a;
-    --term-bar: #111316;
-    --term-border: #242830;
   }
 }
 

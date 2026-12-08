@@ -11,7 +11,7 @@
       document.documentElement.setAttribute('data-theme', 'dark');
     }
     var p = localStorage.getItem('palette');
-    if (p === 'celadon' || p === 'slate') {
+    if (p === 'warm' || p === 'celadon') {
       document.documentElement.setAttribute('data-palette', p);
     }
     if (!window.matchMedia || !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {

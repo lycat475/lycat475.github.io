@@ -23,7 +23,7 @@
         {{ $u := .URL | relURL }}
         <a href="{{ $u }}"{{ if eq $u $.RelPermalink }} aria-current="page"{{ end }}>{{ .Name }}</a>
       {{ end }}
-      <button class="palette-toggle" type="button" aria-label="配色：暖纸·砖红（点击切换）"></button>
+      <button class="palette-toggle" type="button" aria-label="配色：冷白·石板蓝（点击切换）"></button>
       <button class="theme-toggle" type="button" aria-label="切换到暗色" aria-pressed="false" title="切换亮色/暗色"></button>
     </nav>
   </header>
