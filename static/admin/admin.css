@@ -1057,12 +1057,14 @@ body.focus-mode .about-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 
   border: 0; background: transparent; outline: none; resize: none;
   font-family: var(--mono); font-size: .86rem; line-height: 1.85;
   color: var(--ink); tab-size: 2;
+  contain: layout style;
 }
 .editor-input::placeholder { color: color-mix(in srgb, var(--ink-soft) 55%, transparent); }
 
 .preview-pane {
   min-width: 0; min-height: 0; overflow-y: auto;
   background: var(--paper);
+  contain: layout style;
 }
 .preview-prose {
   width: min(100%, 46rem);
@@ -1074,7 +1076,16 @@ body.focus-mode .about-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 
 
 /* ---------- 预览：复刻博客 .prose ---------- */
 .preview-prose { max-width: 100%; overflow-wrap: break-word; }
-.preview-prose > * { margin: 0; }
+.preview-prose > * {
+  margin: 0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
+}
+.preview-prose > pre,
+.preview-prose > table,
+.preview-prose > blockquote {
+  contain-intrinsic-size: auto 160px;
+}
 .preview-prose > * + * { margin-top: 1.3em; }
 .preview-prose p + p { margin-top: 1.3em; }
 .preview-prose h1 {

@@ -36,6 +36,8 @@
     saving: false,
     deleting: false,
     previewTimer: null,
+    previewStale: false,
+    composing: false,
     draftTimer: null,
     editors: { post: null, about: null },
 
@@ -1046,6 +1048,7 @@
     $$('.post-pane-switch .pane-btn').forEach(function (btn) {
       btn.classList.toggle('is-active', btn.getAttribute('data-pane') === mode);
     });
+    if (state.previewStale && isPreviewVisible()) schedulePreview(0);
   }
 
   function syncSidebarButton() {
@@ -1083,6 +1086,7 @@
 
     setSidebar(false);
     closeDatePicker();
+    if (name === 'posts' && state.previewStale && isPreviewVisible()) schedulePreview(0);
     if (name === 'gallery') loadGallery();
     if (name === 'about' && !state.about.loaded) loadAbout();
     if (name === 'site' && !state.site.loaded) loadSiteData();
@@ -1303,7 +1307,8 @@
      ============================================================ */
 
   function hasDraft(slug) {
-    return !!readDraft(DRAFT_PREFIX + slug);
+    try { return localStorage.getItem(DRAFT_PREFIX + slug) !== null; }
+    catch (e) { return false; }
   }
 
   function renderPostList() {
@@ -1674,23 +1679,112 @@
 
   function markDirty() {
     if (!state.current) return;
+    var wasDirty = state.dirty;
     state.dirty = true;
-    setStatus('未保存');
-    if (els.postList) {
-      var active = $('.post-item.is-active', els.postList);
-      if (active) active.classList.add('is-dirty');
+    if (!wasDirty || (els.postStatus && els.postStatus.textContent !== '未保存')) {
+      setStatus('未保存');
+      if (els.postList) {
+        var active = $('.post-item.is-active', els.postList);
+        if (active) active.classList.add('is-dirty');
+      }
     }
     window.clearTimeout(state.draftTimer);
-    state.draftTimer = window.setTimeout(saveDraftNow, 900);
+    var len = els.editorInput ? els.editorInput.value.length : 0;
+    var draftDelay = len > 80000 ? 4500 : (len > 12000 ? 2800 : 1600);
+    state.draftTimer = window.setTimeout(function () {
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(saveDraftNow, { timeout: 1200 });
+      } else {
+        saveDraftNow();
+      }
+    }, draftDelay);
   }
 
   /* ============================================================
-     预览 / 图片解析
+     预览 / 图片解析（增量块级 Diff + 不可见暂停 + 自适应防抖）
      ============================================================ */
+
+  function isPreviewVisible() {
+    if (!els.editorBody || !els.preview) return false;
+    if (state.view !== 'posts') return false;
+    var mode = els.editorBody.getAttribute('data-pane-mode') || 'split';
+    if (mode === 'edit') return false;
+    if (mode === 'split' && isMobile()) return false;
+    return true;
+  }
+
+  function previewDelayFor(len) {
+    if (len > 80000) return 650;
+    if (len > 20000) return 420;
+    if (len > 6000) return 260;
+    return 140;
+  }
+
+  function patchPreviewDOM(container, nextBlocks) {
+    if (!container) return;
+    if (!Array.isArray(nextBlocks)) {
+      container._mdBlocks = null;
+      container.innerHTML = String(nextBlocks || '');
+      return;
+    }
+
+    var prevBlocks = container._mdBlocks;
+    var childNodes = container.children;
+    if (!prevBlocks || prevBlocks.length !== childNodes.length) {
+      container.innerHTML = nextBlocks.join('\n');
+      container._mdBlocks = (container.children.length === nextBlocks.length) ? nextBlocks : null;
+      return;
+    }
+
+    var oldLen = prevBlocks.length;
+    var newLen = nextBlocks.length;
+    var head = 0;
+    while (head < oldLen && head < newLen && prevBlocks[head] === nextBlocks[head]) head++;
+
+    // 前后完全一致，零 DOM 写入
+    if (head === oldLen && head === newLen) return;
+
+    var oldTail = oldLen;
+    var newTail = newLen;
+    while (oldTail > head && newTail > head && prevBlocks[oldTail - 1] === nextBlocks[newTail - 1]) {
+      oldTail--;
+      newTail--;
+    }
+
+    // 仅解析发生变化的中间几块，前后未改动块（含图片、代码块）DOM 纹丝不动
+    var tpl = document.createElement('template');
+    var sliceHtml = '';
+    for (var k = head; k < newTail; k++) sliceHtml += nextBlocks[k];
+    tpl.innerHTML = sliceHtml;
+
+    var expectedAdded = newTail - head;
+    if (tpl.content.children.length !== expectedAdded) {
+      container.innerHTML = nextBlocks.join('\n');
+      container._mdBlocks = (container.children.length === nextBlocks.length) ? nextBlocks : null;
+      return;
+    }
+
+    var anchor = oldTail < childNodes.length ? childNodes[oldTail] : null;
+    for (var r = oldTail - 1; r >= head; r--) {
+      container.removeChild(childNodes[r]);
+    }
+    if (expectedAdded > 0) {
+      container.insertBefore(tpl.content, anchor);
+    }
+    container._mdBlocks = nextBlocks;
+  }
 
   function schedulePreview(delay) {
     window.clearTimeout(state.previewTimer);
-    state.previewTimer = window.setTimeout(renderPreview, delay == null ? 120 : delay);
+    if (!isPreviewVisible()) {
+      state.previewStale = true;
+      return;
+    }
+    var wait = delay;
+    if (wait == null) {
+      wait = previewDelayFor(els.editorInput ? els.editorInput.value.length : 0);
+    }
+    state.previewTimer = window.setTimeout(renderPreview, wait);
   }
 
   function cleanRelative(src) {
@@ -1736,10 +1830,10 @@
           GH.getRawImageUrl(hit.path, hit.sha).then(function (url) {
             hit._url = url;
             hit._loading = false;
-            schedulePreview(0);
+            schedulePreview(80);
           }).catch(function () {
             hit._loading = false;
-            schedulePreview(0);
+            schedulePreview(80);
           });
         }
         return '';
@@ -1751,14 +1845,31 @@
   function renderPreview() {
     if (!els.preview) return;
     if (!state.current) {
+      els.preview._mdBlocks = null;
       els.preview.innerHTML = '';
+      state.previewStale = false;
       return;
     }
+    if (!isPreviewVisible()) {
+      state.previewStale = true;
+      return;
+    }
+    state.previewStale = false;
     try {
-      els.preview.innerHTML = MD.render(els.editorInput ? els.editorInput.value : '', {
-        resolveImage: makePostImageResolver()
-      });
+      var text = els.editorInput ? els.editorInput.value : '';
+      var resolver = makePostImageResolver();
+      if (MD.renderBlocks) {
+        if (!els.preview._mdCache) els.preview._mdCache = {};
+        patchPreviewDOM(els.preview, MD.renderBlocks(text, {
+          resolveImage: resolver,
+          cache: els.preview._mdCache
+        }));
+      } else {
+        els.preview._mdBlocks = null;
+        els.preview.innerHTML = MD.render(text, { resolveImage: resolver });
+      }
     } catch (err) {
+      els.preview._mdBlocks = null;
       els.preview.innerHTML = '<p class="sidebar-empty">预览渲染失败：' + esc(err.message) + '</p>';
     }
   }
@@ -2787,7 +2898,7 @@
   function renderAboutPreview() {
     if (!els.aboutPreview || !els.aboutInput) return;
     try {
-      els.aboutPreview.innerHTML = MD.render(els.aboutInput.value, {
+      var opts = {
         resolveImage: function (src) {
           if (!src) return '';
           if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|\/|#)/i.test(src)) return src;
@@ -2803,8 +2914,15 @@
           }
           return src;
         }
-      });
+      };
+      if (MD.renderBlocks) {
+        patchPreviewDOM(els.aboutPreview, MD.renderBlocks(els.aboutInput.value, opts));
+      } else {
+        els.aboutPreview._mdBlocks = null;
+        els.aboutPreview.innerHTML = MD.render(els.aboutInput.value, opts);
+      }
     } catch (err) {
+      els.aboutPreview._mdBlocks = null;
       els.aboutPreview.innerHTML = '<p class="sidebar-empty">预览失败：' + esc(err.message) + '</p>';
     }
   }
@@ -4842,9 +4960,11 @@
       runFormatCommand(ta, btn.getAttribute('data-cmd'), container);
     });
 
-    /* 光标联动：实时同步当前标题级别与块级激活态 */
+    /* 光标联动：实时同步当前标题级别与块级激活态（缓存选项列表 + 差量更新，零冗余 DOM 查询） */
     var cmdButtons = {};
     $$('[data-cmd]', container).forEach(function (b) { cmdButtons[b.getAttribute('data-cmd')] = b; });
+    var headingOpts = $$('[data-h-level]', headingMenu.panel);
+    var lastHLevel = -1;
 
     function syncState() {
       var value = ta.value || '';
@@ -4856,11 +4976,14 @@
 
       var hm = /^(#{1,6})[ \t]+/.exec(line);
       var hLevel = hm ? hm[1].length : 0;
-      headingMenu.btn.textContent = (hLevel ? ('H' + hLevel) : '正文') + ' ▾';
-      headingMenu.btn.classList.toggle('is-active', hLevel > 0);
-      $$('[data-h-level]', headingMenu.panel).forEach(function (opt) {
-        opt.classList.toggle('is-active', Number(opt.getAttribute('data-h-level')) === hLevel);
-      });
+      if (hLevel !== lastHLevel) {
+        lastHLevel = hLevel;
+        headingMenu.btn.textContent = (hLevel ? ('H' + hLevel) : '正文') + ' ▾';
+        headingMenu.btn.classList.toggle('is-active', hLevel > 0);
+        for (var hi = 0; hi < headingOpts.length; hi++) {
+          headingOpts[hi].classList.toggle('is-active', Number(headingOpts[hi].getAttribute('data-h-level')) === hLevel);
+        }
+      }
 
       if (cmdButtons.quote) cmdButtons.quote.classList.toggle('is-active', /^>[ \t]?/.test(line));
       if (cmdButtons.ul) cmdButtons.ul.classList.toggle('is-active', /^[-*+][ \t]+(?!\[[ xX]\])/.test(line));
@@ -4982,31 +5105,97 @@
       if (statEls.save) statEls.save.textContent = text || '';
     }
 
-    function updateStats() {
+    function countNonSpace(str) {
+      var n = 0;
+      for (var i = 0, len = str.length; i < len; i++) {
+        var c = str.charCodeAt(i);
+        // 跳过空格/制表/换行/回车/全角空格/NBSP
+        if (c > 32 && c !== 160 && c !== 12288) n++;
+      }
+      return n;
+    }
+
+    function cursorLineCol(str, pos) {
+      var line = 1;
+      var lastNl = -1;
+      var idx = 0;
+      while ((idx = str.indexOf('\n', idx)) !== -1 && idx < pos) {
+        line++;
+        lastNl = idx;
+        idx++;
+      }
+      return { line: line, col: pos - lastNl };
+    }
+
+    var lastCharsLen = -1;
+    var lastCursorKey = '';
+    var cursorRaf = 0;
+    var statsTimer = null;
+    var isComposing = false;
+
+    function updateCursorOnly() {
       var value = ta.value;
-      var chars = value.replace(/\s+/g, '').length;
       var pos = ta.selectionStart == null ? 0 : ta.selectionStart;
-      var before = value.slice(0, pos);
-      var line = before.split('\n').length;
-      var col = pos - before.lastIndexOf('\n');
+      var end = ta.selectionEnd == null ? pos : ta.selectionEnd;
+      var key = pos + ':' + end + ':' + value.length;
+      if (key === lastCursorKey) return;
+      lastCursorKey = key;
+      if (statEls.cursor) {
+        var lc = cursorLineCol(value, pos);
+        statEls.cursor.textContent = '行 ' + lc.line + ':' + lc.col;
+      }
+      toolbarApi.syncState();
+    }
+
+    function updateWordCountNow() {
+      var value = ta.value;
+      var chars = countNonSpace(value);
+      if (chars === lastCharsLen) return;
+      lastCharsLen = chars;
       if (statEls.chars) statEls.chars.textContent = chars + ' 字';
       if (statEls.read) statEls.read.textContent = '约 ' + Math.max(1, Math.ceil(chars / 400)) + ' 分钟';
-      if (statEls.cursor) statEls.cursor.textContent = '行 ' + line + ':' + col;
+    }
+
+    function scheduleCursorSync() {
+      if (cursorRaf) return;
+      cursorRaf = window.requestAnimationFrame(function () {
+        cursorRaf = 0;
+        updateCursorOnly();
+      });
+    }
+
+    function scheduleStatsSync() {
+      window.clearTimeout(statsTimer);
+      var len = ta.value ? ta.value.length : 0;
+      var wait = len > 80000 ? 650 : (len > 15000 ? 420 : (len > 4000 ? 220 : 120));
+      statsTimer = window.setTimeout(updateWordCountNow, wait);
     }
 
     var findBar = buildFindReplaceBar(options.toolbar ? options.toolbar.parentNode : null, ta);
     var toolbarApi = buildFormatToolbar(options.toolbar, ta, findBar);
 
     function syncAll() {
-      updateStats();
-      toolbarApi.syncState();
+      lastCursorKey = '';
+      lastCharsLen = -1;
+      updateCursorOnly();
+      updateWordCountNow();
     }
 
-    on(ta, 'input', syncAll);
-    on(ta, 'keyup', syncAll);
-    on(ta, 'click', syncAll);
-    on(ta, 'select', syncAll);
-    on(ta, 'focus', syncAll);
+    on(ta, 'compositionstart', function () { isComposing = true; });
+    on(ta, 'compositionend', function () {
+      isComposing = false;
+      scheduleCursorSync();
+      scheduleStatsSync();
+    });
+    on(ta, 'input', function () {
+      if (isComposing) return;
+      scheduleCursorSync();
+      scheduleStatsSync();
+    });
+    on(ta, 'keyup', function () { if (!isComposing) scheduleCursorSync(); });
+    on(ta, 'click', scheduleCursorSync);
+    on(ta, 'select', scheduleCursorSync);
+    on(ta, 'focus', scheduleCursorSync);
 
     // 选中文本后粘贴 URL，自动变成 [选中文本](URL)
     on(ta, 'paste', function (event) {
@@ -5083,19 +5272,21 @@
       }
     });
 
-    // 分屏同步滚动：只让编辑区驱动预览，rAF 锁避免两条滚动条互相拉扯
-    var syncLock = false;
+    // 分屏同步滚动：合并到 rAF 执行，避免每像素滚动触发强制同步回流
+    var scrollRaf = 0;
     var previewPane = options.previewPane;
     if (previewPane) {
       on(ta, 'scroll', function () {
-        if (syncLock) return;
+        if (scrollRaf) return;
         if (options.syncEnabled && !options.syncEnabled()) return;
-        var max = ta.scrollHeight - ta.clientHeight;
-        var ratio = max > 0 ? ta.scrollTop / max : 0;
-        syncLock = true;
-        var pmax = Math.max(0, previewPane.scrollHeight - previewPane.clientHeight);
-        previewPane.scrollTop = ratio * pmax;
-        window.requestAnimationFrame(function () { syncLock = false; });
+        scrollRaf = window.requestAnimationFrame(function () {
+          scrollRaf = 0;
+          if (options.syncEnabled && !options.syncEnabled()) return;
+          var max = ta.scrollHeight - ta.clientHeight;
+          var ratio = max > 0 ? ta.scrollTop / max : 0;
+          var pmax = Math.max(0, previewPane.scrollHeight - previewPane.clientHeight);
+          previewPane.scrollTop = ratio * pmax;
+        });
       }, { passive: true });
     }
 
@@ -5219,6 +5410,7 @@
         if (!els.editorBody || !mode) return;
         els.editorBody.setAttribute('data-pane-mode', mode);
         $$('.post-pane-switch .pane-btn').forEach(function (item) { item.classList.toggle('is-active', item === button); });
+        if (state.previewStale && isPreviewVisible()) schedulePreview(0);
       });
     });
 
@@ -5444,9 +5636,24 @@
       updateSlugLabel();
     });
 
-    on(els.editorInput, 'input', function () {
+    on(els.editorInput, 'compositionstart', function () {
+      state.composing = true;
+    });
+    on(els.editorInput, 'compositionend', function () {
+      state.composing = false;
       markDirty();
-      schedulePreview(140);
+      schedulePreview();
+    });
+    on(els.editorInput, 'input', function () {
+      if (state.composing) return;
+      markDirty();
+      schedulePreview();
+    });
+    on(els.editorInput, 'blur', function () {
+      if (state.dirty) saveDraftNow();
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden && state.dirty) saveDraftNow();
     });
     on(els.editorInput, 'paste', handlePaste);
 

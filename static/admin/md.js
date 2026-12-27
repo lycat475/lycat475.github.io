@@ -394,7 +394,7 @@
     return String(html).replace(/^<p>([\s\S]*?)<\/p>/, '$1');
   }
 
-  function parseBlocks(lines, state) {
+  function parseBlockList(lines, state) {
     var out = [];
     var i = 0;
 
@@ -550,7 +550,11 @@
       }
     }
 
-    return out.join('\n');
+    return out;
+  }
+
+  function parseBlocks(lines, state) {
+    return parseBlockList(lines, state).join('\n');
   }
 
   function parseList(lines, start, state) {
@@ -708,14 +712,53 @@
 
   /* ---------------- 对外 render ---------------- */
 
-  function render(markdown, options) {
+  function splitCacheSegments(lines) {
+    var segs = [];
+    var cur = [];
+    var fenceChar = '';
+    var fenceLen = 0;
+
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      if (fenceChar) {
+        cur.push(line);
+        var close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
+        if (close && close[1].charAt(0) === fenceChar && close[1].length >= fenceLen) {
+          fenceChar = '';
+          fenceLen = 0;
+        }
+        continue;
+      }
+      var open = matchFence(line);
+      if (open) {
+        fenceChar = open.char;
+        fenceLen = open.length;
+        cur.push(line);
+        continue;
+      }
+      if (!line.trim()) {
+        if (cur.length) {
+          segs.push(cur);
+          cur = [];
+        }
+        continue;
+      }
+      cur.push(line);
+    }
+    if (cur.length) segs.push(cur);
+    return segs;
+  }
+
+  function renderBlocks(markdown, options) {
     options = options || {};
     var source = normalizeNewlines(markdown).replace(/\u0000/g, '');
 
     if (source.length > MAX_RENDER_BYTES) {
       // 超限时不再跑 Markdown 解析，直接降级成纯文本（已转义），避免正则回溯卡死页面。
-      return '<p class="sidebar-empty">内容超过 512 KB，已降级为纯文本预览。请缩小文件或分段编辑。</p>' +
-        '<pre class="md-plain">' + escapeHtml(source.slice(0, MAX_RENDER_BYTES)) + '</pre>';
+      return [
+        '<p class="sidebar-empty">内容超过 512 KB，已降级为纯文本预览。请缩小文件或分段编辑。</p>',
+        '<pre class="md-plain">' + escapeHtml(source.slice(0, MAX_RENDER_BYTES)) + '</pre>'
+      ];
     }
 
     // 容许直接传入带 front matter 的整篇文稿，预览只渲染正文。
@@ -732,9 +775,34 @@
       footnoteRefCounts: Object.create(null)
     };
 
-    var html = parseBlocks(source.split('\n'), state);
-    html += renderFootnotes(state);
-    return html;
+    // 超长文档且不含脚注定义时启用段落级编译缓存：只重编译改动段，未改动段 O(1) 复用
+    var cache = options.cache;
+    if (cache && source.length > 24000 && !/^ {0,3}\[\^[^\]]+\]:/m.test(source)) {
+      var prevMap = cache.map || Object.create(null);
+      var nextMap = Object.create(null);
+      var segs = splitCacheSegments(source.split('\n'));
+      var out = [];
+      for (var s = 0; s < segs.length; s++) {
+        var segLines = segs[s];
+        var key = segLines.join('\n');
+        // 含图片语法的段不缓存，确保异步拉图完成后立刻刷新 src
+        var hasImg = key.indexOf('![') !== -1;
+        var chunkBlocks = (!hasImg && hasOwn.call(prevMap, key)) ? prevMap[key] : parseBlockList(segLines, state);
+        if (!hasImg) nextMap[key] = chunkBlocks;
+        for (var b = 0; b < chunkBlocks.length; b++) out.push(chunkBlocks[b]);
+      }
+      cache.map = nextMap;
+      return out;
+    }
+
+    var blocks = parseBlockList(source.split('\n'), state);
+    var footHtml = renderFootnotes(state);
+    if (footHtml) blocks.push(footHtml);
+    return blocks;
+  }
+
+  function render(markdown, options) {
+    return renderBlocks(markdown, options).join('\n');
   }
 
   /* ============================================================
@@ -1400,6 +1468,7 @@
 
   global.LycatMD = {
     render: render,
+    renderBlocks: renderBlocks,
     escapeHtml: escapeHtml,
     parseFrontMatter: parseFrontMatter,
     buildFrontMatter: buildFrontMatter,
