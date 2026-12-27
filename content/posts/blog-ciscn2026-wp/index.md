@@ -1,6 +1,6 @@
 ---
-title: "CISCN2026初赛 WP"
-description: "CISCN2026 暨第四届长城杯初赛 WP by lycat475"
+title: "CISCN2027初赛 WP"
+description: "CISCN2027初赛 WP by lycat475"
 date: "2026-12-27T21:15:00+08:00"
 draft: false
 tags: ["wp"]
